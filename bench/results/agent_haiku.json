@@ -1,0 +1,118 @@
+{
+ "none": [
+  {
+   "out": 2654,
+   "in_new": 700097,
+   "in_cached": 1114355,
+   "turns": 9,
+   "ok": true,
+   "cost": 0.7579978299999999,
+   "final": "Fixed. All three tests in `test_pricing.py` now pass.\n\n**The bug:** `order_total` in `pricing.py` returned `subtotal * rate`, which is the discount amount, not the price to pay. `discount_rate` documents its return value as \"fraction of subtotal to remove\", so the total should subtract it.\n\n**The fix** (`pricing.py`, line 12):\n```python\nreturn round(subtotal * (1 - rate), 2)\n```\n\n**Verification:**\n- Before the fix: `FAIL` for `test_bronze_small`, `test_gold_big`, and `test_silver_small`. The bronze case has no discount, so it failed only because the function returned 0.0 instead of 20.0.\n- After the fix: `PASS` for all three. Run with `python test_pricing.py`, exit code 0.\n\npytest isn't installed in the Python here, so I ran the file's own `__main__` runner. I didn't install pytest. The project isn't a git repo, so I didn't commit anything."
+  },
+  {
+   "out": 2785,
+   "in_new": 698067,
+   "in_cached": 742256,
+   "turns": 9,
+   "ok": true,
+   "cost": 0.73875934,
+   "final": "Fixed. All three tests in `test_pricing.py` now pass.\n\n**The bug:** `order_total` in `pricing.py` returned the discount amount instead of the discounted total. For example, a $100 order at 15% off returned `15.0` rather than `85.0`. Every test failed for this reason, including `test_bronze_small`, which has no discount.\n\n**The fix:** in `pricing.py`, line 12 changed from `round(subtotal * rate, 2)` to `round(subtotal * (1 - rate), 2)`. This matches the `discount_rate` docstring in `discounts.py`, which says the rate is the fraction to remove. I left the tests alone because their expected values are the correct discounted totals.\n\n**Verification:** I ran `python test_pricing.py` before the change (all three FAIL) and after (all three PASS). pytest isn't installed here, so I also called the test functions directly and they passed.\n\nThe README says to run `python -m test_pricing.py`. I used `python test_pricing.py`, which works. I didn't test the README's form, so I can't say whether it also works."
+  },
+  {
+   "out": 2503,
+   "in_new": 832675,
+   "in_cached": 751570,
+   "turns": 10,
+   "ok": true,
+   "cost": 0.8731754399999999,
+   "final": "Fixed. All three tests in `test_pricing.py` now pass.\n\n**The bug:** `order_total` in `pricing.py` returned `subtotal * rate`. `discount_rate` returns the fraction to *remove* (its docstring says so), so the function was returning the discount amount instead of the price after discount. For example, a bronze order of $20 came back as $0.\n\n**The fix:** `pricing.py` line 12 now reads `return round(subtotal * (1 - rate), 2)`. I didn't change `discounts.py`, since its logic matches its docstring.\n\n**Verification:** Before the fix, `python test_pricing.py` printed FAIL for `test_bronze_small`, `test_gold_big`, and `test_silver_small`. After the fix, all three print PASS, and the exit code is 0.\n\nTwo things I noticed but left alone:\n- The README says to run `python -m test_pricing.py`, which doesn't work for a file. `python test_pricing.py` does.\n- The test runner exits with code 0 even when tests fail, so a CI job would not catch failures. Switching to `pytest` or exiting non-zero on failure would fix that. Pytest isn't installed here, so I didn't use it."
+  }
+ ],
+ "caveman": [
+  {
+   "out": 3147,
+   "in_new": 835091,
+   "in_cached": 760316,
+   "turns": 10,
+   "ok": true,
+   "cost": 0.87648598,
+   "final": "Fixed. All three tests in `test_pricing.py` now pass.\n\n**The bug:** `order_total` in `pricing.py` returned the discount amount instead of the discounted total.\n\n```python\n# before\nreturn round(subtotal * rate, 2)\n# after\nreturn round(subtotal * (1 - rate), 2)\n```\n\nGold example: 100 at 15% off is 85. The old code returned 15.\n\n**Verification:**\n- `python test_pricing.py` prints `PASS` for `test_bronze_small`, `test_gold_big`, and `test_silver_small`, exit 0.\n- Importing the module and calling each `test_*` function directly also completes without an `AssertionError`.\n- Before the fix, all three printed `FAIL`.\n\n**Not changed:** The README says to run tests with `python -m test_pricing.py`. That command fails on this Python with a `ModuleNotFoundError`. Use `python test_pricing.py` instead. I left the README alone; say if you want it corrected."
+  },
+  {
+   "out": 2572,
+   "in_new": 491712,
+   "in_cached": 747955,
+   "turns": 10,
+   "ok": true,
+   "cost": 0.53096443,
+   "final": "The bug is fixed and the tests pass with the file's own runner. pytest isn't installed here, so I didn't run it.\n\n**Bug:** `pricing.py` returned `subtotal * rate`, which is the discount amount. The tests expect the price after discount, so every case returned the wrong number. `discounts.py` is correct as written: its docstring says `discount_rate` returns the fraction to remove.\n\n**Fix:** in `pricing.py`, `order_total` now returns `round(subtotal * (1 - rate), 2)`.\n\n**Verification:** `python test_pricing.py` now prints `PASS` for `test_bronze_small`, `test_gold_big` and `test_silver_small`, with no `FAIL` lines.\n\nTwo things I noticed but did not change:\n- `README.md` says to run tests with `python -m test_pricing.py`. That fails because `-m` expects a module name, not a file. `python test_pricing.py` is the command that works. Running `python -m pytest` would also work once pytest is installed.\n- Nothing in the repo declares pytest, so the failing run you saw was probably `pytest` against a Python that doesn't have it. If you want pytest, install it or add it to a requirements file."
+  },
+  {
+   "out": 3202,
+   "in_new": 700491,
+   "in_cached": 1838411,
+   "turns": 12,
+   "ok": true,
+   "cost": 0.7958742299999999,
+   "final": "Fixed. All three tests in `test_pricing.py` pass.\n\n**Bug:** `order_total` in `pricing.py` returned the discount amount, not the price after discount. Gold ($100 subtotal, 15% off) gave `15.0` instead of `85.0`.\n\n**Fix:** one line in `pricing.py`, line 12:\n\n```python\nreturn round(subtotal * (1 - rate), 2)   # was: subtotal * rate\n```\n\n**Verified:** `python test_pricing.py` prints PASS for `test_bronze_small`, `test_gold_big` and `test_silver_small`. Before the fix all three printed FAIL. I also called each test function directly and all three passed.\n\nTwo things I left alone:\n- `README.md` says to run tests with `python -m test_pricing.py`. That command errors on this Python. Use `python test_pricing.py` instead.\n- The test runner prints FAIL but still exits 0, so CI would not catch a failure. Changing that is a small edit if you want it."
+  }
+ ],
+ "flight_v1": [
+  {
+   "out": 2659,
+   "in_new": 490645,
+   "in_cached": 744289,
+   "turns": 6,
+   "ok": true,
+   "cost": 0.5306224300000001,
+   "final": "Fixed. All 3 tests in `test_pricing.py` now pass.\n\n- **Bug:** `order_total` in `pricing.py` returned `subtotal * rate`, which is the discount amount, not the amount due. Bronze (0% rate) returned 0 instead of 20, which is why it failed too.\n- **Fix:** `pricing.py:12` now returns `round(subtotal * (1 - rate), 2)`.\n- **Verified:** `python test_pricing.py` prints PASS for all three tests and exits 0.\n\nOpen items:\n- pytest isn't installed here, so I ran the file's own `__main__` runner. Under pytest it should behave the same, but I didn't confirm that.\n- The README says to run `python -m test_pricing.py`. Use `python test_pricing.py` instead. I didn't change the README."
+  },
+  {
+   "out": 2380,
+   "in_new": 437158,
+   "in_cached": 744307,
+   "turns": 6,
+   "ok": true,
+   "cost": 0.41226318999999995,
+   "final": "Fixed. All three tests in `test_pricing.py` now pass.\n\n**Bug:** `order_total` in `pricing.py` returned `round(subtotal * rate, 2)`, which is the discount amount. `discounts.discount_rate` documents `rate` as the fraction to remove, so the caller has to subtract it.\n\n**Fix:** `pricing.py` now returns `round(subtotal * (1 - rate), 2)`.\n\n**Verified:** `python test_pricing.py` (the project's runner) and `python -m test_pricing` both print PASS for `test_bronze_small`, `test_gold_big`, and `test_silver_small`, exit 0. Before the fix, all three failed.\n\nI didn't install pytest. `python -m pytest` isn't available here, and the README uses the built-in runner anyway."
+  },
+  {
+   "out": 2914,
+   "in_new": 437543,
+   "in_cached": 1104718,
+   "turns": 10,
+   "ok": true,
+   "cost": 0.43201986000000003,
+   "final": "Fixed. All three tests in `test_pricing.py` now pass.\n\n**Bug:** `order_total` in `pricing.py` returned `subtotal * rate`. `discount_rate` returns the fraction to *remove*, so the function returned the discount amount, not the payable total. For example, gold 100 gave 15.0 instead of 85.0.\n\n**Fix** (`pricing.py`, last line of `order_total`):\n```python\nreturn round(subtotal * (1 - rate), 2)\n```\n\n**Verification:**\n- `python test_pricing.py` → PASS for `test_bronze_small`, `test_gold_big`, `test_silver_small`\n- `python -m test_pricing` → same three PASS\n- Direct check: bronze 20.0, gold 85.0, silver 9.5\n\n**Open item:** pytest isn't installed here, so I ran the tests through the file's own `__main__` runner. That runner catches `AssertionError` and prints `FAIL` but still exits 0, so a failing run looks like a pass to CI. I didn't change it since you asked only for the bug fix. If you want, I can make it re-raise or exit non-zero, or switch to pytest."
+  }
+ ],
+ "flight_b": [
+  {
+   "out": 2469,
+   "in_new": 437311,
+   "in_cached": 1105703,
+   "turns": 7,
+   "ok": true,
+   "cost": 0.43049689,
+   "final": "Fixed. All three tests in `test_pricing.py` now pass.\n\n**Bug:** `order_total` in `pricing.py` multiplied the subtotal by the discount rate, so it returned the discount amount instead of the price. Bronze, with no discount, came out as 0. The fix is `round(subtotal * (1 - rate), 2)`. That matches the `discount_rate` docstring (\"fraction of subtotal to remove\").\n\n**Verified:** `python test_pricing.py` prints PASS for `test_bronze_small`, `test_gold_big` and `test_silver_small`. I also called the three test functions directly and they passed. pytest isn't installed here, so I didn't run it through pytest.\n\nTwo things I noticed but did not change:\n- The `__main__` block in `test_pricing.py` catches `AssertionError` and prints FAIL, but the process still exits 0. A CI run would report success even when a test fails. Letting the assertion propagate, or using pytest, would fix that.\n- The README says `python -m test_pricing.py`, which is not valid. The working form is `python test_pricing.py` or `python -m test_pricing`."
+  },
+  {
+   "out": 2584,
+   "in_new": 437564,
+   "in_cached": 745512,
+   "turns": 7,
+   "ok": true,
+   "cost": 0.41254528,
+   "final": "Fixed. The bug was in `pricing.py`: `order_total` returned the discount amount instead of the price after discount.\n\n- **Change:** `return round(subtotal * rate, 2)` → `return round(subtotal * (1 - rate), 2)`\n- **Verified:** `python test_pricing.py` now prints PASS for `test_bronze_small`, `test_gold_big` and `test_silver_small` (before the fix, all three FAIL). Importing the module and calling each `test_*` function also passes with no assertion errors.\n\nTwo things I noticed but didn't change:\n- pytest isn't installed in this Python, so I ran the tests through the file's own `__main__` runner. `python -m unittest` finds 0 tests because the tests are plain functions.\n- The README says to run tests with `python -m test_pricing.py`. That form doesn't work as written; `python test_pricing.py` does.\n\nI didn't commit anything, since this folder isn't a git repository."
+  },
+  {
+   "out": 1778,
+   "in_new": 416169,
+   "in_cached": 745032,
+   "turns": 8,
+   "ok": true,
+   "cost": 0.40579564,
+   "final": "Fixed. All 3 tests in `test_pricing.py` pass.\n\n- **Bug:** `pricing.py:12` returned `subtotal * rate`, which is the discount amount, not the total. The tests expect the discounted total.\n- **Fix:** changed it to `round(subtotal * (1 - rate), 2)`.\n- **Verified:** `python test_pricing.py` prints PASS for `test_bronze_small`, `test_gold_big`, and `test_silver_small`.\n- **Not run:** pytest isn't installed here, so I didn't run it through pytest."
+  }
+ ]
+}

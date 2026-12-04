@@ -1,0 +1,9 @@
+arm         sum_out  median  sys_in  vs_terse
+terse         16564     802     644       +0%
+flight         7762     280    1655      -53%
+flight:lite     7687     320    1663      -54%
+flight:max     5458     174    1662      -67%
+terse      mean 4.70  low: 
+flight     mean 4.20  low: 
+flight:lite mean 4.10  low: auth-middleware-fix:3
+flight:max mean 3.95  low: auth-middleware-fix:3 git-rebase-merge:3 pr-security-review:3 en6:3

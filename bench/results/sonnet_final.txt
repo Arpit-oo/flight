@@ -1,0 +1,5 @@
+arm         sum_out  median  sys_in  vs_terse
+terse         11660     596     621       +0%
+flight         6530     278    1466      -44%
+terse      mean 4.85  low: 
+flight     mean 4.30  low: 

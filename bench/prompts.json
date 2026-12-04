@@ -1,0 +1,82 @@
+[
+ {
+  "id": "react-rerender",
+  "prompt": "Why is my React component re-rendering on every state update even though the props haven't changed? I'm passing an object as a prop."
+ },
+ {
+  "id": "auth-middleware-fix",
+  "prompt": "My Express auth middleware is letting expired JWT tokens through. The expiry check uses Date.now() compared to the token's exp field. What's wrong and how do I fix it?"
+ },
+ {
+  "id": "postgres-pool",
+  "prompt": "How do I set up a PostgreSQL connection pool in Node.js with proper timeout and error handling configuration?"
+ },
+ {
+  "id": "git-rebase-merge",
+  "prompt": "Explain the difference between git rebase and git merge. When should I use each one and what are the tradeoffs?"
+ },
+ {
+  "id": "async-refactor",
+  "prompt": "Refactor this callback-based Node.js function to use async/await:\n\nfunction getUser(id, callback) {\n  db.query('SELECT * FROM users WHERE id = ?', [id], function(err, rows) {\n    if (err) return callback(err);\n    if (!rows.length) return callback(new Error('Not found'));\n    callback(null, rows[0]);\n  });\n}"
+ },
+ {
+  "id": "microservices-monolith",
+  "prompt": "We have a monolithic Django app that's getting slow. The team is debating microservices. What are the key factors to consider before splitting up the monolith?"
+ },
+ {
+  "id": "pr-security-review",
+  "prompt": "Review this Express route handler for security issues:\n\napp.get('/api/users/:id', (req, res) => {\n  const query = `SELECT * FROM users WHERE id = ${req.params.id}`;\n  db.query(query).then(user => res.json(user));\n});"
+ },
+ {
+  "id": "docker-multi-stage",
+  "prompt": "Write a multi-stage Dockerfile for a Node.js TypeScript application that minimizes the final image size. The app uses npm and needs to compile TypeScript before running."
+ },
+ {
+  "id": "race-condition-debug",
+  "prompt": "My Node.js API endpoint that increments a counter in PostgreSQL sometimes returns the same value for concurrent requests. How do I fix this race condition?"
+ },
+ {
+  "id": "error-boundary",
+  "prompt": "Implement a React error boundary component that catches render errors, shows a fallback UI with a retry button, and logs the error details."
+ },
+ {
+  "id": "en0",
+  "prompt": "Why does my React component re-render every time the parent updates?"
+ },
+ {
+  "id": "en1",
+  "prompt": "Explain database connection pooling."
+ },
+ {
+  "id": "en2",
+  "prompt": "What's the difference between TCP and UDP?"
+ },
+ {
+  "id": "en3",
+  "prompt": "How do I fix a memory leak in a long-running Node.js process?"
+ },
+ {
+  "id": "en4",
+  "prompt": "What does the SQL EXPLAIN command tell me?"
+ },
+ {
+  "id": "en5",
+  "prompt": "How does a hash table handle collisions?"
+ },
+ {
+  "id": "en6",
+  "prompt": "Why am I getting CORS errors in my browser console?"
+ },
+ {
+  "id": "en7",
+  "prompt": "What's the point of using a debouncer on a search input?"
+ },
+ {
+  "id": "en8",
+  "prompt": "How does git rebase differ from git merge?"
+ },
+ {
+  "id": "en9",
+  "prompt": "When should I use a queue vs a topic in messaging systems?"
+ }
+]

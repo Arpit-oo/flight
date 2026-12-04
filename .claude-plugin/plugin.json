@@ -1,0 +1,11 @@
+{
+  "name": "flight",
+  "version": "1.0.0",
+  "description": "Token-lean comms protocol for Claude Code, built from ICAO air traffic control phraseology and ASD-STE100 Simplified Technical English. Cuts output and tool-input tokens.",
+  "author": {
+    "name": "Arpit-oo",
+    "url": "https://github.com/Arpit-oo"
+  },
+  "license": "MIT",
+  "keywords": ["tokens", "compression", "brevity", "ste100", "atc", "caveman"]
+}

@@ -1,0 +1,15 @@
+arm         sum_out  median  sys_in  vs_terse
+terse         16186     787     650       +0%
+caveman:lite    12054     444    2095      -26%
+caveman       11341     464    2087      -30%
+caveman:ultra    10104     412    2096      -38%
+flight:lite     9408     400    1671      -42%
+flight         9254     315    1663      -43%
+flight:max     8372     262    1670      -48%
+terse      mean 4.55  low: postgres-pool:3
+caveman:lite mean 4.40  low: react-rerender:3 postgres-pool:3 docker-multi-stage:3
+caveman    mean 4.10  low: react-rerender:3 postgres-pool:2
+caveman:ultra mean 4.30  low: 
+flight:lite mean 4.45  low: 
+flight     mean 4.35  low: 
+flight:max mean 4.20  low: en6:3

@@ -1,0 +1,7 @@
+arm         sum_out  median  sys_in  vs_terse
+terse         11608     574     621       +0%
+caveman        9572     469    2066      -18%
+flight         6338     251    1431      -45%
+terse      mean 4.80  low: auth-middleware-fix:3
+caveman    mean 4.55  low: 
+flight     mean 4.45  low: auth-middleware-fix:3

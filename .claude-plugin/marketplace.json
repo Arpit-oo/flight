@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "flight",
+  "description": "Flight protocol: ATC + STE100 brevity for Claude Code.",
+  "owner": {
+    "name": "Arpit-oo",
+    "url": "https://github.com/Arpit-oo"
+  },
+  "plugins": [
+    {
+      "name": "flight",
+      "description": "Answer first, say it once, short and correct. Levels: lite, full, max.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

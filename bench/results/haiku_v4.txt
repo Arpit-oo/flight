@@ -1,0 +1,16 @@
+arm         sum_out  median  sys_in  vs_terse
+terse         16569     741     642       +0%
+caveman       10634     424    2087      -36%
+flight_v1      7760     316    1338      -53%
+flight         7820     331    1409      -53%
+flight_b       7006     214    1452      -58%
+terse      mean 4.60  low: postgres-pool:3
+caveman    mean 4.30  low: auth-middleware-fix:3 postgres-pool:3
+flight_v1  mean 4.25  low: 
+flight     mean 4.30  low: postgres-pool:2 async-refactor:3
+flight_b   mean 4.20  low: 
+arm         n  ok    out  in_new in_cache turns final_len
+none        3   3   2647  743613   869394   9.3       976
+caveman     3   3   2974  675765  1115561  10.7       934
+flight_v1   3   3   2651  455115   864438   7.3       767
+flight_b    3   3   2277  430348   865416   7.3       783

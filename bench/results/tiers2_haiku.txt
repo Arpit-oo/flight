@@ -1,0 +1,11 @@
+arm         sum_out  median  sys_in  vs_terse
+terse         16354     782     642       +0%
+flight_b       6500     261    1452      -60%
+flight:lite     7720     361    1643      -53%
+flight         9491     360    1635      -42%
+flight:max     6832     296    1642      -58%
+terse      mean 4.75  low: 
+flight_b   mean 4.30  low: en6:3
+flight:lite mean 4.25  low: 
+flight     mean 4.45  low: en6:3
+flight:max mean 3.95  low: react-rerender:3 auth-middleware-fix:3 microservices-monolith:3 en6:2

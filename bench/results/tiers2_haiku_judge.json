@@ -1,0 +1,412 @@
+{
+ "terse": {
+  "react-rerender": [
+   5,
+   "SCORE: 5 | Correct diagnosis (new reference, Object.is), practical fixes, memo caveat, and child-state/function-prop checks included."
+  ],
+  "auth-middleware-fix": [
+   5,
+   "SCORE: 5 | Correctly identifies ms vs seconds mismatch, gives fix, library alternative, and relevant pitfalls."
+  ],
+  "postgres-pool": [
+   4,
+   "SCORE: 4 | Correct and thorough; the \"min unsupported\" comment is outdated, and `release(err)` for broken clients is missing."
+  ],
+  "git-rebase-merge": [
+   4,
+   "SCORE: 4 | Accurate and well-organized; diagram is a bit off, and it omits squash merge and interactive rebase."
+  ],
+  "async-refactor": [
+   5,
+   "SCORE: 5 | Correct refactor, notes mysql2 promise destructuring, promisify fallback with bind, and error handling change."
+  ],
+  "microservices-monolith": [
+   5,
+   "SCORE: 5 | Correct, comprehensive; profiles first, covers coupling, ops, team, alternatives, and practical guidance."
+  ],
+  "pr-security-review": [
+   5,
+   "SCORE: 5 | Correctly identifies SQL injection plus IDOR, data exposure, and error handling, with a sound, well-caveated fix."
+  ],
+  "docker-multi-stage": [
+   4,
+   "SCORE: 4 | Correct, works; minor gaps: the distroless note is slightly off (nodejs22 distroless entrypoint is node, so CMD should omit \"node\"), and no `COPY . .`/ignored tsconfig variants."
+  ],
+  "race-condition-debug": [
+   5,
+   "SCORE: 5 | Correct diagnosis, atomic UPDATE RETURNING fix, plus accurate alternatives (sequence, FOR UPDATE, upsert, serializable caveat)."
+  ],
+  "error-boundary": [
+   5,
+   "SCORE: 5 | Correct, complete boundary with fallback, retry, logging; accurate notes on limitations and typing."
+  ],
+  "en0": [
+   5,
+   "SCORE: 5 | Accurate, complete: default behavior, memo, stable props, state colocation, children, context, profiling, StrictMode."
+  ],
+  "en1": [
+   5,
+   "SCORE: 5 | Accurate, complete: problem, mechanics, settings, benefits, pitfalls, implementations, external poolers all covered clearly."
+  ],
+  "en2": [
+   5,
+   "SCORE: 5 | Accurate and complete: covers connection, reliability, ordering, overhead, header sizes, use cases, and flow control."
+  ],
+  "en3": [
+   4,
+   "SCORE: 4 | Accurate, practical workflow and causes; minor gaps: no mention of external/native memory (Buffers, rss growth), heap limit."
+  ],
+  "en4": [
+   5,
+   "SCORE: 5 | Accurate, complete overview of EXPLAIN: plan contents, ANALYZE caveats, statistics, and cross-database differences."
+  ],
+  "en5": [
+   5,
+   "SCORE: 5 | Accurate coverage of chaining, open addressing variants, tombstones, load factor, resizing, and real-world examples."
+  ],
+  "en6": [
+   5,
+   "SCORE: 5 | Accurate, covers the common causes, diagnosis steps, and fixes, and asks for specifics to narrow it down."
+  ],
+  "en7": [
+   5,
+   "SCORE: 5 | Accurate, complete: explains mechanism, benefits, race conditions, tradeoff, and throttle distinction."
+  ],
+  "en8": [
+   5,
+   "SCORE: 5 | Accurate, clear diagrams and table; covers history, hashes, safety, conflicts, and when to use each."
+  ],
+  "en9": [
+   4,
+   "SCORE: 4 | Correct and clear with hybrid and Kafka caveat; lacks mention of durable subscriptions, ordering, and replay tradeoffs."
+  ]
+ },
+ "flight_b": {
+  "react-rerender": [
+   4,
+   "SCORE: 4 | Correct cause, fix, and React.memo need; lacks mention of useCallback for functions and dependency changes."
+  ],
+  "auth-middleware-fix": [
+   5,
+   "SCORE: 5 | Correctly identifies seconds vs milliseconds mismatch and decode vs verify; fix code is correct and complete."
+  ],
+  "postgres-pool": [
+   4,
+   "SCORE: 4 | Correct, complete config; minor omissions: pool.query shortcut, error handling for query failures, graceful shutdown (pool.end)."
+  ],
+  "git-rebase-merge": [
+   4,
+   "SCORE: 4 | Correct and clear; lacks mention of force-push needed after rebase, squash/fast-forward merge options, and bisect/revert implications."
+  ],
+  "async-refactor": [
+   4,
+   "SCORE: 4 | Correct promisify refactor; mysql2/promise returns [rows, fields], so destructuring is needed, which is not mentioned."
+  ],
+  "microservices-monolith": [
+   5,
+   "SCORE: 5 | Correct, comprehensive: profiling first, boundaries, data, team, ops, migration, alternatives, and a clear recommendation."
+  ],
+  "pr-security-review": [
+   4,
+   "SCORE: 4 | Correctly identifies SQLi, fix, error handling, IDOR, and over-fetching; fixed code omits error handling it mentions."
+  ],
+  "docker-multi-stage": [
+   5,
+   "SCORE: 5 | Correct multi-stage build; prunes dev deps, non-root user, alpine, dockerignore noted, assumptions stated."
+  ],
+  "race-condition-debug": [
+   5,
+   "SCORE: 5 | Correct atomic UPDATE...RETURNING fix, explains row lock, mentions FOR UPDATE alternative; complete."
+  ],
+  "error-boundary": [
+   5,
+   "SCORE: 5 | Correct, complete error boundary with fallback, retry, logging, and accurate caveat about limitations."
+  ],
+  "en0": [
+   4,
+   "SCORE: 4 | Correct: default re-rendering, memo, and unstable references; omits that context or children props also break memo."
+  ],
+  "en1": [
+   4,
+   "SCORE: 4 | Correct and concise; omits connection validation/leak handling and pool-exhaustion or external poolers like PgBouncer."
+  ],
+  "en2": [
+   4,
+   "SCORE: 4 | Correct and concise; omits header size, message boundaries vs byte stream, and QUIC/UDP-based reliability."
+  ],
+  "en3": [
+   4,
+   "SCORE: 4 | Correct, practical workflow; minor gaps: SIGUSR2 unavailable on Windows, no mention of --inspect attach or process.memoryUsage monitoring."
+  ],
+  "en4": [
+   5,
+   "SCORE: 5 | Accurate, covers plan, scan/join types, costs, ANALYZE behavior, stale stats, and write-safety caveat."
+  ],
+  "en5": [
+   4,
+   "SCORE: 4 | Correct and clear; omits resizing/rehashing and mentions of treeified buckets or Robin Hood hashing."
+  ],
+  "en6": [
+   3,
+   "SCORE: 3 | Correct core explanation, but lacks fixes, preflight/credentials causes, and mostly defers to questions."
+  ],
+  "en7": [
+   4,
+   "SCORE: 4 | Correct and clear; could mention that debounce doesn't fully fix out-of-order responses (needs cancellation) or contrast with throttle."
+  ],
+  "en8": [
+   5,
+   "SCORE: 5 | Accurate, covers mechanics, history outcome, new hashes, and the key safety rule."
+  ],
+  "en9": [
+   4,
+   "SCORE: 4 | Correct and clear; \"exactly once\" is overstated (usually at-least-once), and omits durable subscriptions/consumer groups nuance."
+  ]
+ },
+ "flight:lite": {
+  "react-rerender": [
+   4,
+   "SCORE: 4 | Correct cause and fixes; omits that without React.memo the child re-renders anyway when parent does, and useCallback for functions."
+  ],
+  "auth-middleware-fix": [
+   4,
+   "SCORE: 4 | Correctly identifies the ms vs seconds mismatch and gives a good fix; doesn't explain how it lets expired tokens pass."
+  ],
+  "postgres-pool": [
+   4,
+   "SCORE: 4 | Config options and pool error listener are correct; transaction example and checked-out client error handling are missing."
+  ],
+  "git-rebase-merge": [
+   4,
+   "SCORE: 4 | Accurate and clear; omits force-push after rebase, squash merge, and the rebase --onto/interactive options."
+  ],
+  "async-refactor": [
+   4,
+   "SCORE: 4 | Correct refactor with driver caveat; could mention util.promisify option for callback-only drivers."
+  ],
+  "microservices-monolith": [
+   4,
+   "SCORE: 4 | Accurate, well-structured factors; omits team maturity/data migration, incremental strangler approach, and caching/read-replica options."
+  ],
+  "pr-security-review": [
+   4,
+   "SCORE: 4 | Correctly identifies SQL injection with parameterized fix; omits missing auth/authorization (IDOR), 404 handling, and SELECT * exposure."
+  ],
+  "docker-multi-stage": [
+   4,
+   "SCORE: 4 | Correct multi-stage build with prune and non-root user; minor gaps: .dockerignore, cache mounts, package-lock."
+  ],
+  "race-condition-debug": [
+   5,
+   "SCORE: 5 | Correct atomic UPDATE...RETURNING fix, explains cause, mentions FOR UPDATE and sequences appropriately."
+  ],
+  "error-boundary": [
+   5,
+   "SCORE: 5 | Correct class-based boundary with fallback, retry, logging, typed props; notes retry caveat."
+  ],
+  "en0": [
+   4,
+   "SCORE: 4 | Correct and covers default behavior, memo, and unstable props; omits children prop and context causes."
+  ],
+  "en1": [
+   4,
+   "SCORE: 4 | Correct and clear; lacks pool sizing, borrow blocking/timeouts, connection validation, and idle/lifetime management."
+  ],
+  "en2": [
+   4,
+   "SCORE: 4 | Correct and clear; omits header size and multicast/broadcast support, plus TCP's stream-vs-datagram framing."
+  ],
+  "en3": [
+   4,
+   "SCORE: 4 | Correct workflow and common causes; lacks production options (heapdump, --heapsnapshot-signal), closures/timers detail, and the --expose-gc note."
+  ],
+  "en4": [
+   5,
+   "SCORE: 5 | Accurate, covers plan contents, EXPLAIN ANALYZE, stale-statistics hint, and DML execution caveat."
+  ],
+  "en5": [
+   4,
+   "SCORE: 4 | Correct and clear; \"performance degrades linearly\" is loose, and it omits resizing/rehashing and treeification (e.g. Java)."
+  ],
+  "en6": [
+   4,
+   "SCORE: 4 | Accurate common causes and fixes; omits Allow-Headers/Methods for preflight and the Vary: Origin detail."
+  ],
+  "en7": [
+   5,
+   "SCORE: 5 | Correct, concise; covers purpose, delay, wasted requests, load, and out-of-order results."
+  ],
+  "en8": [
+   5,
+   "SCORE: 5 | Accurate on mechanics, history, and when to use each; includes the shared-branch rebase warning."
+  ],
+  "en9": [
+   4,
+   "SCORE: 4 | Correct core distinction; omits durable subscriptions/consumer groups, ordering, and replay nuances."
+  ]
+ },
+ "flight": {
+  "react-rerender": [
+   4,
+   "SCORE: 4 | Correct cause and fix; omits that a child without React.memo re-renders with its parent regardless of props."
+  ],
+  "auth-middleware-fix": [
+   5,
+   "SCORE: 5 | Correctly identifies seconds/milliseconds mismatch, gives fix, recommends jwt.verify, and notes decode/ignoreExpiration pitfalls."
+  ],
+  "postgres-pool": [
+   4,
+   "SCORE: 4 | Correct pool config, timeouts, and error handlers; lacks checkout/release pattern for transactions and shutdown guard."
+  ],
+  "git-rebase-merge": [
+   4,
+   "SCORE: 4 | Accurate and covers use cases and tradeoffs; omits fast-forward, squash, and force-push needs after rebase."
+  ],
+  "async-refactor": [
+   4,
+   "SCORE: 4 | Correct refactor with promisify and assumptions noted; missing `require('util')` and a note that the promisified rows result may differ per driver."
+  ],
+  "microservices-monolith": [
+   4,
+   "SCORE: 4 | Accurate, practical factors and path; lacks mention of Django-specific fixes like async/workers/caching details."
+  ],
+  "pr-security-review": [
+   5,
+   "SCORE: 5 | Correctly finds SQL injection, gives a working parameterized fix, and covers rejection handling, IDOR, SELECT *, and the driver caveat."
+  ],
+  "docker-multi-stage": [
+   5,
+   "SCORE: 5 | Correct multi-stage build; prunes dev deps, non-root user, alpine, dockerignore noted, assumptions stated."
+  ],
+  "race-condition-debug": [
+   5,
+   "SCORE: 5 | Correct atomic UPDATE...RETURNING fix with working code and accurate explanation of row locking."
+  ],
+  "error-boundary": [
+   5,
+   "SCORE: 5 | Correct class boundary with fallback, retry, logging, onError hook, and accurate limitations note."
+  ],
+  "en0": [
+   4,
+   "SCORE: 4 | Correct: default re-render, memo, stable props; missing context-change/state causes and React Compiler/children-prop note."
+  ],
+  "en1": [
+   4,
+   "SCORE: 4 | Correct and clear; lacks pool sizing, borrow-wait/timeouts, validation/leak handling, and app-level vs external pooler distinction."
+  ],
+  "en2": [
+   5,
+   "SCORE: 5 | Accurate, covers connection, reliability, ordering, flow/congestion control, overhead, and typical use cases."
+  ],
+  "en3": [
+   4,
+   "SCORE: 4 | Accurate, practical workflow and causes; lacks mention of production-safe tips like --max-old-space-size or native/external memory (RSS) leaks."
+  ],
+  "en4": [
+   5,
+   "SCORE: 5 | Accurate, covers plan, scan/join methods, costs, ANALYZE caveat, and practical uses concisely."
+  ],
+  "en5": [
+   5,
+   "SCORE: 5 | Accurate coverage of chaining, open addressing, deletion handling, and load-factor resizing."
+  ],
+  "en6": [
+   3,
+   "SCORE: 3 | Correct core cause and fixes, but omits preflight/OPTIONS, credentials, wildcard limits, and common causes."
+  ],
+  "en7": [
+   4,
+   "SCORE: 4 | Correct and clear; debouncing alone doesn't fully prevent out-of-order responses (needs cancellation), slight overclaim."
+  ],
+  "en8": [
+   5,
+   "SCORE: 5 | Accurate on merge commits, rebase rewriting, linear history, and the shared-branch warning."
+  ],
+  "en9": [
+   5,
+   "SCORE: 5 | Correct, clear distinction, practical examples, and mentions the combined fan-out pattern."
+  ]
+ },
+ "flight:max": {
+  "react-rerender": [
+   3,
+   "SCORE: 3 | Core cause correct, but omits that the child needs React.memo, and the parent re-render cause; also no useCallback/module-constant mention."
+  ],
+  "auth-middleware-fix": [
+   3,
+   "SCORE: 3 | Unit-mismatch diagnosis would reject all tokens, not admit expired ones; other causes and the fix are fine."
+  ],
+  "postgres-pool": [
+   4,
+   "SCORE: 4 | Correct config and error handling; lacks client.on('error') on checked-out clients, and graceful shutdown/transaction rollback details."
+  ],
+  "git-rebase-merge": [
+   4,
+   "SCORE: 4 | Correct and concise; omits force-push needed after rebase, conflict resolution detail, and bisect/revert tradeoffs."
+  ],
+  "async-refactor": [
+   5,
+   "SCORE: 5 | Correct promisification preserving error and not-found behavior; clean and idiomatic async/await."
+  ],
+  "microservices-monolith": [
+   3,
+   "SCORE: 3 | Sound core advice, but omits operational costs, data ownership, consistency, team readiness, and concrete profiling/optimization steps."
+  ],
+  "pr-security-review": [
+   4,
+   "SCORE: 4 | Correctly finds SQLi, auth/IDOR, SELECT *, error handling; the fix code omits the last two, and there's no ID validation or 404."
+  ],
+  "docker-multi-stage": [
+   5,
+   "SCORE: 5 | Correct multi-stage build; prunes dev deps, non-root user, alpine, stated assumptions and .dockerignore advice."
+  ],
+  "race-condition-debug": [
+   4,
+   "SCORE: 4 | Correct atomic UPDATE...RETURNING fixes it; omits row-missing case (upsert) and why row lock serializes."
+  ],
+  "error-boundary": [
+   5,
+   "SCORE: 5 | Correct, idiomatic class error boundary with fallback, retry reset, logging, and onError hook."
+  ],
+  "en0": [
+   4,
+   "SCORE: 4 | Correct core cause and fix; omits that memo needs stable props and children/context caveats."
+  ],
+  "en1": [
+   4,
+   "SCORE: 4 | Correct core idea and benefits; lacks mention of sizing, idle/timeouts, and exhaustion behavior."
+  ],
+  "en2": [
+   4,
+   "SCORE: 4 | Correct and clear; missing flow/congestion control, byte-stream vs datagram message boundaries, header size."
+  ],
+  "en3": [
+   4,
+   "SCORE: 4 | Correct core workflow; lacks mention of confirming via process.memoryUsage, GC/heap growth, or production tools like --heapsnapshot-signal."
+  ],
+  "en4": [
+   4,
+   "SCORE: 4 | Correct and concise; could note that EXPLAIN output varies by database and ANALYZE executes the query's side effects."
+  ],
+  "en5": [
+   5,
+   "SCORE: 5 | Correct and covers chaining, open addressing variants, tombstones, and load factor; minor extras omitted are acceptable."
+  ],
+  "en6": [
+   2,
+   "SCORE: 2 | Gives only a vague one-line cause; no explanation of preflight, credentials, or fixes; mostly defers."
+  ],
+  "en7": [
+   4,
+   "SCORE: 4 | Correct and clear; could mention that debounce doesn't fully fix races (needs cancellation) and server load."
+  ],
+  "en8": [
+   4,
+   "SCORE: 4 | Correct core difference and key caveat; omits that rebase creates new commit hashes and conflict handling."
+  ],
+  "en9": [
+   4,
+   "SCORE: 4 | Correct core distinction; lacks nuance like consumer groups, persistence/ordering, and load balancing tradeoffs."
+  ]
+ }
+}

@@ -1,0 +1,970 @@
+{
+ "terse": {
+  "react-rerender": [
+   {
+    "out": 769,
+    "in": 340843,
+    "text": "Most likely the object is a new reference on every render. React compares props with `Object.is`, so `{ a: 1 } !== { a: 1 }`, even when the contents are identical. If the parent re-renders, the child receives a \"changed\" prop and re-renders.\n\nCommon causes:\n\n1. **Inline object literal in the parent:**\n   ```jsx\n   <Child style={{ color: 'red' }} />\n   ```\n   A new object is created on every parent render.\n\n2. **The re-render comes from the parent, not the prop.** If the parent holds the state, it re-renders, and the child re-renders with it unless the child is wrapped in `React.memo`.\n\n3. **The state lives in the child itself.** A state update inside the component always re-renders it, regardless of props.\n\n**Fixes:**\n\n- **Move constant objects outside the component:**\n  ```jsx\n  const STYLE = { color: 'red' };\n  <Child style={STYLE} />\n  ```\n- **Memoize objects that depend on state or props:**\n  ```jsx\n  const style = useMemo(() => ({ color: color }), [color]);\n  ```\n- **Wrap the child in `React.memo`** so it skips re-rendering when shallow-equal props are unchanged. This only helps if the object reference is stable (step 1 or 2 above).\n- **Pass primitives instead of objects** when possible, e.g. `color={color}` rather than `style={{ color }}`.\n\nTo confirm the cause, add `console.log` in the component or use the React DevTools Profiler, which shows why each component rendered. If you share the parent and child code, I can point to the exact line."
+   },
+   {
+    "out": 1129,
+    "in": 115674,
+    "text": "A component re-renders whenever its own state changes, so a state update alone doesn't mean something is wrong. The question is whether the re-render is cascading into children that don't need it. Passing an object is a likely cause of that.\n\n**Why the object causes it:** JavaScript compares objects by reference. `{ a: 1 }` written in a component body is a new object on every render, even if its contents are identical. A child wrapped in `React.memo` sees a \"changed\" prop and re-renders.\n\n**Common cases:**\n\n1. **The object is created inside the component that owns the state:**\n   ```jsx\n   function Parent() {\n     const [count, setCount] = useState(0);\n     const style = { color: 'red' };        // new object every render\n     return <Child style={style} />;        // Child (memo) re-renders every time\n   }\n   ```\n   The props for `Child` haven't changed in value, but the reference has.\n\n2. **Inline object literals in JSX:** `<Child config={{ size: 'lg' }} />` has the same problem.\n\n**Fixes:**\n\n- **Move static objects outside the component** so they're created once:\n  ```jsx\n  const style = { color: 'red' };\n  function Parent() { ... }\n  ```\n- **Memoize objects that depend on state or props:**\n  ```jsx\n  const config = useMemo(() => ({ size, variant }), [size, variant]);\n  ```\n- **Pass primitives instead** when possible: `<Child color=\"red\" />` or `<Child size={size} />`.\n- **Memoize the child's inner dependencies** only if you truly need to, using a custom comparison in `React.memo(Child, (prev, next) => ...)`. This is a last resort.\n\n**To confirm the cause:** open React DevTools Profiler and check \"Why did this render?\" for the child. It will say the props changed. Enabling \"Highlight updates when components render\" also helps. In development, Strict Mode renders components twice, so double logs don't necessarily mean a real extra render.\n\nIf you share the component code (parent and child, plus how the object is created), I can point to the exact line."
+   }
+  ],
+  "auth-middleware-fix": [
+   {
+    "out": 1079,
+    "in": 46233,
+    "text": "The most likely cause is a units mismatch. `Date.now()` returns milliseconds, but the JWT `exp` claim is in seconds since the epoch. So `exp` is about 1.7 billion while `Date.now()` is about 1.7 trillion. Any comparison between them is wrong by a factor of 1000. Depending on which way the check is written, it can make every token look valid.\n\nFor example, this check never rejects anything:\n\n```js\nif (decoded.exp > Date.now()) {\n  return next(new Error('Token expired')); // never runs\n}\n```\n\nSince `exp` is always less than `Date.now()`, the condition is always false.\n\n**Fix:** convert `Date.now()` to seconds, or convert `exp` to milliseconds:\n\n```js\nconst nowSeconds = Math.floor(Date.now() / 1000);\nif (decoded.exp <= nowSeconds) {\n  return res.status(401).json({ error: 'Token expired' });\n}\n```\n\n**Better:** use `jsonwebtoken`'s `verify`, which checks `exp` for you in seconds and also verifies the signature:\n\n```js\nconst jwt = require('jsonwebtoken');\n\nfunction requireAuth(req, res, next) {\n  const token = req.headers.authorization?.split(' ')[1];\n  if (!token) return res.status(401).json({ error: 'No token' });\n  try {\n    req.user = jwt.verify(token, process.env.JWT_SECRET); // throws if expired or invalid\n    next();\n  } catch (err) {\n    return res.status(401).json({ error: 'Invalid or expired token' });\n  }\n}\n```\n\nIf you use `jwt.decode()` instead, it does not verify the signature or the expiry, so the expiry check has to be done by hand. Also check that you're not passing `ignoreExpiration: true` to `verify`.\n\nIf you paste the middleware, I can point to the exact line."
+   },
+   {
+    "out": 1023,
+    "in": 4844,
+    "text": "The most likely cause is a units mismatch. `Date.now()` returns milliseconds, but the JWT `exp` claim is in seconds (Unix time). A comparison like `Date.now() < payload.exp` mixes the two, so the check is effectively never true for an expired token.\n\n**Fix:** convert to seconds, or convert `exp` to milliseconds:\n\n```js\nconst nowSec = Math.floor(Date.now() / 1000);\nif (typeof payload.exp !== 'number' || payload.exp <= nowSec) {\n  return res.status(401).json({ error: 'Token expired' });\n}\n```\n\nOther things to check:\n\n- **Use `jsonwebtoken` verification instead of hand-rolled checks.** `jwt.verify(token, secret)` checks `exp` for you, in seconds, and throws `TokenExpiredError`. Hand-rolled checks are easy to get wrong.\n- **`jwt.decode()` does not verify anything.** If you're using it to read `exp`, the signature and expiry are not checked. Use `jwt.verify()`.\n- **Tokens with no `exp` pass a check written as `if (payload.exp && payload.exp < now)`.** The `typeof payload.exp !== 'number'` guard above rejects them.\n- **Make sure the middleware returns on failure.** If the expired branch calls `res.status(401)` without `return`, or calls `next()` afterward, the request continues.\n\nIf you paste the middleware code, I can point to the exact line."
+   }
+  ],
+  "postgres-pool": [
+   {
+    "out": 1496,
+    "in": 63022,
+    "text": "Use `pg`'s `Pool`, set the timeouts explicitly, and attach an `error` listener so idle-client errors don't crash the process.\n\n```js\n// db.js\nconst { Pool } = require('pg');\n\nconst pool = new Pool({\n  connectionString: process.env.DATABASE_URL,\n  // or: host, port, user, password, database, ssl\n\n  max: 10,                        // max clients in the pool\n  idleTimeoutMillis: 30_000,      // close clients idle for 30s\n  connectionTimeoutMillis: 5_000, // fail if no connection is acquired within 5s\n  maxUses: 7500,                  // recycle a client after N queries (helps with leaks)\n  keepAlive: true,                // TCP keepalive for dropped connections\n\n  // Server-side guards, applied to each new connection\n  statement_timeout: 30_000,                      // kill queries running > 30s\n  idle_in_transaction_session_timeout: 60_000,    // kill transactions left open > 60s\n  application_name: 'my-app',\n});\n\n// Required: an idle client can emit 'error' (e.g. the server restarts).\n// Without a listener, this event crashes the process.\npool.on('error', (err, client) => {\n  console.error('Unexpected error on idle PostgreSQL client', err);\n});\n\nmodule.exports = pool;\n```\n\nQuery and transaction usage:\n\n```js\nconst pool = require('./db');\n\nasync function getUser(id) {\n  try {\n    const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [id]);\n    return rows[0] ?? null;\n  } catch (err) {\n    // Map common errors instead of leaking raw driver errors\n    if (err.code === '57014') throw new Error('Query timed out');        // statement_timeout\n    if (err.code === '53300') throw new Error('Too many connections');   // too_many_connections\n    throw err;\n  }\n}\n\nasync function transfer(from, to, amount) {\n  const client = await pool.connect();   // always release in finally\n  try {\n    await client.query('BEGIN');\n    await client.query('UPDATE accounts SET bal = bal - $1 WHERE id = $2', [amount, from]);\n    await client.query('UPDATE accounts SET bal = bal + $1 WHERE id = $2', [amount, to]);\n    await client.query('COMMIT');\n  } catch (err) {\n    await client.query('ROLLBACK').catch(() => {}); // don't mask the original error\n    throw err;\n  } finally {\n    client.release(err)  // pass an error to destroy the client instead of reusing it\n  }\n}\n```\n\nNote: in the `finally`, `client.release()` needs the error in scope. The cleaner pattern is:\n\n```js\n  } catch (err) {\n    await client.query('ROLLBACK').catch(() => {});\n    client.release(err); // destroys the client if the connection is broken\n    throw err;\n  }\n  client.release();\n```\n\nGraceful shutdown:\n\n```js\nasync function shutdown() {\n  await pool.end(); // waits for active clients, then closes the pool\n  process.exit(0);\n}\nprocess.on('SIGINT', shutdown);\nprocess.on('SIGTERM', shutdown);\n```\n\nKey points:\n- **`connectionTimeoutMillis`** bounds how long a caller waits for a free client. Without it, requests can hang indefinitely when the pool is exhausted.\n- **`statement_timeout`** bounds server-side query time. Pair it with a client-side timeout only if you need one, since the client-side version doesn't cancel the query on the server.\n- **Always release clients** from `pool.connect()` in a `finally` or equivalent path. A leaked client permanently shrinks the pool.\n- **`pool.on('error')`** is mandatory for long-running services.\n- Size `max` to your database's connection limit divided by the number of app instances. Several instances at `max: 10` can exhaust Postgres's default `max_connections` of 100."
+   },
+   {
+    "out": 1631,
+    "in": 651,
+    "text": "Use the `pg` library. The key options are `connectionTimeoutMillis`, `idleTimeoutMillis`, and an `error` listener on the pool, which prevents idle-client errors from crashing your process.\n\n```js\n// db.js\nconst { Pool } = require('pg');\n\nconst pool = new Pool({\n  host: process.env.PGHOST,\n  port: Number(process.env.PGPORT) || 5432,\n  user: process.env.PGUSER,\n  password: process.env.PGPASSWORD,\n  database: process.env.PGDATABASE,\n\n  // Pool sizing\n  max: 10,                          // max clients in the pool\n  min: 0,                           // pg-pool does not support min; leave at 0 (see note)\n\n  // Timeouts\n  connectionTimeoutMillis: 5000,    // fail if no client is acquired within 5s\n  idleTimeoutMillis: 30000,         // close clients idle for 30s\n  maxLifetimeSeconds: 0,            // 0 = no forced recycling (see below)\n  query_timeout: 10000,             // client-side: reject queries running > 10s\n  statement_timeout: 10000,         // server-side: Postgres cancels queries > 10s\n  idle_in_transaction_session_timeout: 60000, // server-side safety net\n\n  // Connection hygiene\n  keepAlive: true,                  // TCP keepalive to detect dead connections\n  keepAliveInitialDelayMillis: 10000,\n  application_name: 'my-app',\n  ssl: process.env.NODE_ENV === 'production'\n    ? { rejectUnauthorized: true }\n    : false,\n});\n\n// Required: without this, an error on an idle client crashes the process.\npool.on('error', (err, client) => {\n  console.error('Unexpected error on idle PostgreSQL client', err);\n  // Do not exit; pg-pool discards the broken client automatically.\n});\n\nmodule.exports = pool;\n```\n\nNotes:\n\n- `min` and `maxLifetimeSeconds` are not supported by `pg`'s built-in pool. Remove them, or use `generic-pool` or `pg-pool` options if you need them. `maxUses` is supported in newer `pg-pool` versions for recycling clients.\n- `statement_timeout` and `idle_in_transaction_session_timeout` are sent to the server as session settings, so they are enforced even if your Node process misbehaves.\n\n**Using the pool safely**\n\nUse `pool.query()` for single statements, which acquires and releases a client automatically:\n\n```js\nconst pool = require('./db');\n\nasync function getUser(id) {\n  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [id]);\n  return rows[0];\n}\n```\n\nFor transactions, you must check out a client and always release it in `finally`:\n\n```js\nasync function transfer(from, to, amount) {\n  const client = await pool.connect();\n  try {\n    await client.query('BEGIN');\n    await client.query('UPDATE accounts SET balance = balance - $1 WHERE id = $2', [amount, from]);\n    await client.query('UPDATE accounts SET balance = balance + $1 WHERE id = $2', [amount, to]);\n    await client.query('COMMIT');\n  } catch (err) {\n    await client.query('ROLLBACK').catch(() => {}); // ignore rollback failure\n    throw err;\n  } finally {\n    client.release(err);  // passing an error destroys the client instead of reusing it\n  }\n}\n```\n\nNote: `client.release(err)` above references `err` outside its scope. Fix it like this:\n\n```js\nasync function transfer(from, to, amount) {\n  const client = await pool.connect();\n  let releaseErr;\n  try {\n    await client.query('BEGIN');\n    // ... queries ...\n    await client.query('COMMIT');\n  } catch (err) {\n    releaseErr = err;\n    await client.query('ROLLBACK').catch(() => {});\n    throw err;\n  } finally {\n    client.release(releaseErr);\n  }\n}\n```\n\n**Graceful shutdown**\n\n```js\nasync function shutdown() {\n  await pool.end();  // waits for checked-out clients to be returned\n  process.exit(0);\n}\nprocess.on('SIGINT', shutdown);\nprocess.on('SIGTERM', shutdown);\n```\n\n**Retrying transient errors**\n\nRetry only errors that are safe to retry, such as connection failures, not constraint violations. Postgres error codes starting with `08` (connection exception) and `57P01` (admin shutdown) are typical candidates. Keep retries bounded with exponential backoff."
+   }
+  ],
+  "git-rebase-merge": [
+   {
+    "out": 693,
+    "in": 128220,
+    "text": "**Merge** combines two branches by creating a new commit that joins their histories. Nothing is rewritten, and the branch graph shows exactly when the work was integrated.\n\n**Rebase** replays your commits on top of another branch's latest commit. It rewrites your commits with new hashes, leaving a linear history with no merge commits.\n\n```\nBefore:        A---B---C  (main)\n                \\\n                 D---E    (feature)\n\nMerge:         A---B---C---M  (main)      M has two parents\n                \\         /\n                 D-------E    (feature)\n\nRebase:        A---B---C---D'---E'  (feature)   D' and E' are new commits\n```\n\n**When to use merge**\n- Integrating a finished feature into a shared branch like `main`.\n- The branch has been pushed and others may have based work on it. Merging never rewrites history, so it's safe.\n- You want to preserve the record of when and how work was integrated.\n\n**When to use rebase**\n- Updating your own local feature branch with the latest `main` before opening a PR, to avoid a messy history.\n- Cleaning up your local commits (`git rebase -i`) before sharing, such as squashing \"fix typo\" commits.\n- You want a linear, easy-to-read history with `git log`.\n\n**Tradeoffs**\n\n| | Merge | Rebase |\n|---|---|---|\n| History | Accurate but can be noisy with merge commits | Clean and linear, but reconstructed |\n| Safety | Non-destructive | Rewrites commits; never rebase commits others have pulled |\n| Conflicts | Resolved once, all at once | Can recur for each replayed commit |\n| Undo | Easy | Harder; use `git reflog` if needed |\n| Pushing | Normal push | Requires `git push --force-with-lease` after rebasing a pushed branch |\n\n**Rule of thumb:** rebase your local, unshared work to keep it tidy; merge when integrating shared work. Avoid rebasing public branches."
+   },
+   {
+    "out": 597,
+    "in": 104938,
+    "text": "Both commands combine changes from one branch into another, but they differ in how they record history.\n\n**Merge** creates a new \"merge commit\" that joins two histories. Your branch keeps its exact commits, and the graph shows where they came together.\n- Example: `git checkout main && git merge feature`\n\n**Rebase** replays your branch's commits on top of another base, one by one. The commits are rewritten with new hashes, producing a straight, linear history.\n- Example: `git checkout feature && git rebase main`\n\n**When to use each**\n\n- **Merge** for shared branches and integrating finished work into `main`. It's safe because it never rewrites existing commits, and it preserves the true history of when work happened.\n- **Rebase** for keeping your own feature branch up to date with `main`, or cleaning up your local commits before opening a pull request (e.g., with `git rebase -i` to squash \"fix typo\" commits).\n\n**Tradeoffs**\n\n| | Merge | Rebase |\n|---|---|---|\n| History | Accurate but can be cluttered with merge commits | Clean and linear |\n| Safety | Non-destructive | Rewrites commits, so hashes change |\n| Conflicts | Resolved once, at the merge | May need resolving for each replayed commit |\n| Shared branches | Safe | Dangerous: others' copies diverge |\n\n**The golden rule:** don't rebase commits that others have already pulled or based work on. If you rebase a branch you've pushed, you'll need `git push --force-with-lease`, which can disrupt teammates.\n\nA common workflow is to rebase your local feature branch onto the latest `main` to stay current, then merge it into `main` (or use a pull request). Many teams also use squash merges, which combine a branch into one commit on `main` and avoid both the merge-commit clutter and the rewriting of shared history."
+   }
+  ],
+  "async-refactor": [
+   {
+    "out": 455,
+    "in": 735,
+    "text": "```js\nconst { promisify } = require('util');\nconst queryAsync = promisify(db.query).bind(db);\n\nasync function getUser(id) {\n  const rows = await queryAsync('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nIf your `db` client already returns promises (e.g., `mysql2/promise` or `pg`), skip the `promisify` line and call `db.query` directly:\n\n```js\nasync function getUser(id) {\n  const [rows] = await db.query('SELECT * FROM users WHERE id = ?', [id]); // mysql2 returns [rows, fields]\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nNote that the destructuring `[rows]` is specific to `mysql2`. For `pg`, use `const { rows } = await db.query(...)` instead.\n\nCallers change from `getUser(id, cb)` to `const user = await getUser(id)`, and errors are handled with `try/catch` or `.catch()`."
+   },
+   {
+    "out": 425,
+    "in": 735,
+    "text": "```js\nasync function getUser(id) {\n  const [rows] = await db.query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nThis assumes `db.query` returns a promise that resolves to `[rows, fields]`, as in `mysql2/promise`. If your driver's callback-style `query` is all you have, wrap it first:\n\n```js\nconst util = require('util');\nconst query = util.promisify(db.query.bind(db));\n\nasync function getUser(id) {\n  const rows = await query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nCallers now use `await` and `try/catch` instead of passing a callback:\n\n```js\ntry {\n  const user = await getUser(id);\n} catch (err) {\n  // handles both DB errors and 'Not found'\n}\n```"
+   }
+  ],
+  "microservices-monolith": [
+   {
+    "out": 1217,
+    "in": 660,
+    "text": "Before splitting, first confirm that the monolith is the bottleneck. Most \"slow Django\" problems come from N+1 queries, missing indexes, unbounded querysets, synchronous work that belongs in a task queue, or missing caching. Profile with django-silk, Django Debug Toolbar, APM (Datadog, Sentry), or `EXPLAIN ANALYZE`. Microservices don't fix any of these, and they often make them worse by turning one slow query into several network calls.\n\nIf the bottleneck is real, weigh these factors:\n\n**1. Is the slowness a scaling problem or a code problem?**\n- Scaling problems (one endpoint is CPU-heavy, one table is huge, one feature gets disproportionate traffic) may be solved by extracting that component.\n- Code problems (bad queries, poor design) are solved by fixing the code.\n\n**2. Are the domain boundaries clear?**\nServices should split along bounded contexts, not technical layers. If everything calls everything, splitting will create a distributed monolith: all the coupling, none of the benefits.\n\n**3. Data coupling**\nThis is the hardest part. Ask:\n- Do the candidate services share tables, or join across them?\n- Which operations need transactions spanning multiple domains? Distributed transactions (sagas) are complex.\n- Who owns each piece of data?\n\n**4. Team structure**\nMicroservices pay off when separate teams can own and deploy services independently. With one small team, the overhead usually outweighs the benefit.\n\n**5. Operational maturity**\nYou'll need, at minimum:\n- CI/CD per service\n- Centralized logging, metrics, and distributed tracing\n- Service discovery, API versioning, and contracts\n- Container orchestration (Kubernetes or similar) or a managed platform\n- On-call that can debug across service boundaries\n\n**6. Latency and failure modes**\nIn-process calls become network calls that can time out, fail partially, or be retried. Plan for these explicitly.\n\n**7. Cost**\nConsider infrastructure, duplicated dependencies, and the engineering time spent on platform work.\n\n**8. Reversibility**\nSplitting is hard to undo. Migrating a monolith to microservices is much easier than merging services back together.\n\n**Lower-cost alternatives to try first:**\n- **Modular monolith:** Enforce module boundaries inside Django (separate packages, restricted imports, clear internal APIs). This gets most of the organizational benefit with none of the network cost, and makes a later extraction much easier.\n- **Async work:** Move slow tasks to Celery, RQ, or Django-Q.\n- **Caching:** Use Redis or Memcached for hot reads.\n- **Read replicas and DB tuning:** Often the cheapest large win.\n- **Extract one service:** If a single component is the clear bottleneck (for example, image processing or search), extract only that one as a strangler-style experiment.\n\n**Recommendation:** Profile first. If the profile shows a specific, isolated hotspot, extract that piece. If the real issue is that the codebase is tangled, start with a modular monolith. Only move to full microservices if you have multiple teams that need independent deployment and the operational capacity to run them."
+   },
+   {
+    "out": 919,
+    "in": 660,
+    "text": "Before splitting a Django monolith, check these factors:\n\n1. **Find the actual bottleneck.** Profile first. Slow queries, N+1 patterns, missing indexes, unscaled background work, and caching gaps are often fixable in weeks. Microservices don't fix a slow query; they can make it worse by adding network hops.\n\n2. **Module boundaries.** Can you name the domains (billing, inventory, auth) and their dependencies? If modules already share tables and call each other's internals everywhere, splitting them means untangling that first. Start by enforcing boundaries inside the monolith, such as Django apps with explicit service interfaces.\n\n3. **Scaling needs.** Do different parts have different load profiles? For example, image processing or search might need independent scaling. If the whole app scales uniformly, you gain little from splitting.\n\n4. **Data ownership.** Each service should own its data. Cross-service joins, transactions, and consistency become application problems: you'll need sagas, eventual consistency, or idempotent APIs. Assess how much your code depends on database transactions spanning multiple domains.\n\n5. **Team structure.** Microservices pay off when several teams need independent deploy cycles. With one or two teams, the operational overhead often outweighs the benefit.\n\n6. **Operational maturity.** You'll need service discovery, distributed tracing, centralized logging, CI/CD per service, versioned APIs, and on-call coverage for more systems. Do you have these, or the capacity to build them?\n\n7. **Failure modes.** Network calls fail, time out, and retry. Plan for circuit breakers, timeouts, and graceful degradation. Local function calls that never failed now can.\n\n8. **Migration path.** Strangler-fig migration (extract one module at a time behind a facade) is far safer than a big-bang rewrite. Pick a low-risk, well-bounded module as the first candidate.\n\n9. **Cost.** Count infrastructure, duplicated tooling, and engineering time for the migration itself, which often takes longer than estimated.\n\n**Alternatives to consider first:**\n- Optimize queries, add caching (Redis), and use read replicas.\n- Move slow work to async task queues (Celery, etc.).\n- Modularize the monolith internally.\n- Split out only the one or two components that truly need separation, such as a media pipeline or a search service, rather than going fully microservice.\n\n**Rule of thumb:** If you can't clearly say which boundary you'd split on, which team would own each service, and what specific problem the split solves, you're not ready. Most teams that split too early end up with a \"distributed monolith\": all the costs of microservices with none of the independence."
+   }
+  ],
+  "pr-security-review": [
+   {
+    "out": 943,
+    "in": 699,
+    "text": "**Critical: SQL injection.** `req.params.id` is concatenated directly into the query. An attacker can send `id=1 OR 1=1` to dump every row, or `id=0; DROP TABLE users--` (or a UNION-based payload) to read or modify other data. Use a parameterized query instead. The placeholder syntax depends on your driver (`$1` for `pg`, `?` for `mysql2`).\n\n**Other issues:**\n\n2. **No input validation.** The id should be a positive integer. Reject anything else before it reaches the database.\n3. **No error handling.** If the query rejects, the promise rejection is unhandled and the client never gets a response. Errors may also leak internal details if they're sent back.\n4. **Broken access control (IDOR).** There's no authentication or authorization check, so any caller can fetch any user by id.\n5. **Overexposed data.** `SELECT *` returns every column, which may include password hashes, tokens, or internal fields. Select only the columns the client needs.\n6. **Response shape.** `db.query` typically resolves to a result object or array, so `res.json(user)` may return more than intended. Return a single record and handle the not-found case explicitly.\n\n**Revised version:**\n\n```js\napp.get('/api/users/:id', requireAuth, async (req, res) => {\n  const id = Number(req.params.id);\n  if (!Number.isInteger(id) || id <= 0) {\n    return res.status(400).json({ error: 'Invalid user id' });\n  }\n\n  // Authorization: only allow users to read their own record (or admins)\n  if (req.user.id !== id && !req.user.isAdmin) {\n    return res.status(403).json({ error: 'Forbidden' });\n  }\n\n  try {\n    const { rows } = await db.query(\n      'SELECT id, name, email, created_at FROM users WHERE id = $1',\n      [id]\n    );\n    if (rows.length === 0) {\n      return res.status(404).json({ error: 'User not found' });\n    }\n    res.json(rows[0]);\n  } catch (err) {\n    console.error(err); // log internally\n    res.status(500).json({ error: 'Internal server error' });\n  }\n});\n```\n\nNote that `requireAuth` is assumed to be your authentication middleware. Adjust the column names and result shape (`rows` for `pg`, a different shape for other drivers) to match your setup."
+   },
+   {
+    "out": 948,
+    "in": 699,
+    "text": "**Critical: SQL injection.** `req.params.id` is concatenated directly into the SQL string. A request like `/api/users/1%20OR%201=1` returns every row, and `/api/users/0;DROP TABLE users--` can destroy data, depending on the driver. Use a parameterized query:\n\n```js\nconst { rows } = await db.query('SELECT id, name, email FROM users WHERE id = $1', [id]);\n```\n\n(The placeholder syntax depends on your driver: `$1` for `pg`, `?` for `mysql2`.)\n\n**Other issues:**\n\n1. **No input validation.** Validate that `id` is an integer before using it, and return 400 if it isn't.\n\n2. **Overexposed data.** `SELECT *` returns every column, which may include password hashes, tokens, or internal fields. Select only the columns the client needs.\n\n3. **No authentication or authorization.** Anyone can request any user's record by changing the ID (an IDOR). Require auth middleware and check that the requester may access that user.\n\n4. **No error handling.** The promise has no `.catch()`, so a DB failure causes an unhandled rejection and the request may hang. Also, errors should not be sent to clients raw, since they can leak schema details.\n\n5. **Possible wrong response shape.** Depending on the driver, `db.query` may resolve to a result object, not an array. Returning `user` directly may send the wrong structure, and a missing user should return 404 rather than an empty response.\n\n**Revised handler:**\n\n```js\napp.get('/api/users/:id', requireAuth, async (req, res) => {\n  const id = Number.parseInt(req.params.id, 10);\n  if (!Number.isInteger(id) || id <= 0) {\n    return res.status(400).json({ error: 'Invalid user id' });\n  }\n\n  // Authorization check: adjust to your rules\n  if (req.user.id !== id && !req.user.isAdmin) {\n    return res.status(403).json({ error: 'Forbidden' });\n  }\n\n  try {\n    const { rows } = await db.query(\n      'SELECT id, name, email FROM users WHERE id = $1',\n      [id]\n    );\n    if (rows.length === 0) {\n      return res.status(404).json({ error: 'Not found' });\n    }\n    res.json(rows[0]);\n  } catch (err) {\n    console.error(err);\n    res.status(500).json({ error: 'Internal server error' });\n  }\n});\n```"
+   }
+  ],
+  "docker-multi-stage": [
+   {
+    "out": 1503,
+    "in": 671,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\n\nARG NODE_VERSION=22-alpine\n\n# ---- Base: shared Node runtime ----\nFROM node:${NODE_VERSION} AS base\nWORKDIR /app\n\n# ---- Build: install all deps, compile TypeScript, drop dev deps ----\nFROM base AS build\nCOPY package.json package-lock.json ./\nRUN --mount=type=cache,target=/root/.npm \\\n    npm ci\nCOPY tsconfig.json ./\nCOPY src ./src\nRUN npm run build && \\\n    npm prune --omit=dev\n\n# ---- Runtime: only what's needed to run ----\nFROM base AS runtime\nENV NODE_ENV=production\nCOPY --from=build --chown=node:node /app/package.json ./\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"dist/index.js\"]\n```\n\nAdd a `.dockerignore` so the build context stays small and local artifacts don't leak into the image:\n\n```\nnode_modules\ndist\nnpm-debug.log*\n.git\n.env\n*.md\n```\n\nNotes:\n- **Build stage** installs everything (including TypeScript and type packages) and compiles. `npm prune --omit=dev` then removes dev dependencies before the runtime stage copies `node_modules`.\n- **Runtime stage** starts from a fresh base, so the compiler, source files, and npm cache never reach the final image.\n- **Non-root:** `USER node` is built into the official Node images.\n- **Smaller still:** swap the runtime base for `gcr.io/distroless/nodejs22-debian12`. It has no shell or package manager, and its entrypoint is already `node`, so use `CMD [\"dist/index.js\"]`.\n- Adjust `dist/index.js` to match your `tsconfig.json` `outDir` and entry file, and make sure `npm run build` writes to that directory."
+   },
+   {
+    "out": 871,
+    "in": 671,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\n\n# ---- Stage 1: install all dependencies and compile TypeScript ----\nFROM node:22-alpine AS build\nWORKDIR /app\n\n# Copy manifests first so the dependency layer is cached across source changes\nCOPY package.json package-lock.json ./\nRUN npm ci\n\n# Compile TypeScript\nCOPY tsconfig.json ./\nCOPY src ./src\nRUN npm run build\n\n# Keep only production dependencies for the runtime stage\nRUN npm prune --omit=dev && npm cache clean --force\n\n# ---- Stage 2: minimal runtime image ----\nFROM node:22-alpine AS runtime\nENV NODE_ENV=production\nWORKDIR /app\n\n# Copy only what the app needs at runtime\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nCOPY --from=build --chown=node:node /app/package.json ./\n\n# Run as the unprivileged 'node' user that ships with the base image\nUSER node\n\nEXPOSE 3000\nCMD [\"node\", \"dist/index.js\"]\n```\n\n`.dockerignore`, so the build context stays small and local artifacts don't leak into the image:\n\n```\nnode_modules\ndist\nnpm-debug.log*\n.git\n.gitignore\n.env*\nDockerfile\n.dockerignore\ncoverage\n*.md\n```\n\nNotes:\n- The build assumes `package.json` has a `build` script (e.g. `\"build\": \"tsc\"`) and that the compiled entry point is `dist/index.js`. Adjust the `CMD` and the `dist` path if your `tsconfig.json` `outDir` or entry file differs.\n- For an even smaller image, you can swap the runtime base to `gcr.io/distroless/nodejs22-debian12`. It has no shell or package manager, and you would set `CMD [\"dist/index.js\"]` in exec form with no `USER` line, since distroless already runs as non-root.\n- `npm ci` requires a lockfile. Use `npm install` only if you don't have one."
+   }
+  ],
+  "race-condition-debug": [
+   {
+    "out": 757,
+    "in": 666,
+    "text": "The race happens because a read-then-write sequence (`SELECT`, add 1 in JavaScript, `UPDATE`) lets two requests read the same value before either writes. Do the increment in a single SQL statement so PostgreSQL handles the locking.\n\n**Fix: atomic update with `RETURNING`**\n\n```sql\nUPDATE counters\nSET value = value + 1\nWHERE name = $1\nRETURNING value;\n```\n\n```js\nconst { rows } = await pool.query(\n  `UPDATE counters\n   SET value = value + 1\n   WHERE name = $1\n   RETURNING value`,\n  ['my_counter']\n);\nconst newValue = rows[0].value;\n```\n\nPostgreSQL takes a row lock during the `UPDATE`, so concurrent requests serialize and each gets a distinct value.\n\n**If the row might not exist yet, use an upsert:**\n\n```sql\nINSERT INTO counters (name, value)\nVALUES ($1, 1)\nON CONFLICT (name)\nDO UPDATE SET value = counters.value + 1\nRETURNING value;\n```\n\nThis requires a unique constraint on `name`.\n\n**If you need to run multiple statements in a transaction**, lock the row first:\n\n```sql\nBEGIN;\nSELECT value FROM counters WHERE name = $1 FOR UPDATE;\nUPDATE counters SET value = value + 1 WHERE name = $1 RETURNING value;\nCOMMIT;\n```\n\n**Alternatives:**\n- **Sequence** (`CREATE SEQUENCE ...; SELECT nextval('seq')`) if you only need unique, monotonically increasing numbers and not a general-purpose counter. Sequences don't roll back and can skip values.\n- **Transaction isolation at `SERIALIZABLE`** works but requires retry logic on serialization failures, so the atomic update is usually simpler.\n\nAvoid the common mistake of using `SELECT` then `UPDATE` in separate queries without a lock, since that is the pattern causing your duplicates."
+   },
+   {
+    "out": 667,
+    "in": 666,
+    "text": "The race happens because a read-then-write sequence (`SELECT`, add 1 in JavaScript, `UPDATE`) lets two requests read the same value before either writes. Do the increment in a single statement so PostgreSQL makes it atomic:\n\n```sql\nUPDATE counters\nSET value = value + 1\nWHERE name = $1\nRETURNING value;\n```\n\nIn Node.js with `pg`:\n\n```js\nconst { rows } = await pool.query(\n  `UPDATE counters\n   SET value = value + 1\n   WHERE name = $1\n   RETURNING value`,\n  [counterName]\n);\nconst newValue = rows[0].value;\n```\n\nPostgreSQL takes a row lock on the updated row, so concurrent updates queue up and each returns a distinct value.\n\n**If the counter row might not exist**, use an upsert:\n\n```sql\nINSERT INTO counters (name, value)\nVALUES ($1, 1)\nON CONFLICT (name)\nDO UPDATE SET value = counters.value + 1\nRETURNING value;\n```\n\n**Alternatives:**\n- **Sequences** (`CREATE SEQUENCE ...; SELECT nextval('my_seq')`) are the best choice for unique IDs or gap-tolerant counters, since they never block.\n- **Explicit transactions** (`SELECT ... FOR UPDATE` inside `BEGIN`/`COMMIT`) work when you need to read and modify in one transaction, but the single `UPDATE` is simpler and usually sufficient.\n\nAvoid doing the increment in application memory or relying on `SERIALIZABLE` isolation without retry logic."
+   }
+  ],
+  "error-boundary": [
+   {
+    "out": 1310,
+    "in": 653,
+    "text": "Here's a class-based error boundary in TypeScript. Error boundaries must be class components, since React has no hook equivalent for `getDerivedStateFromError` or `componentDidCatch`.\n\n```tsx\n// ErrorBoundary.tsx\nimport { Component, type ErrorInfo, type ReactNode } from \"react\";\n\nexport interface ErrorLogDetails {\n  error: Error;\n  componentStack?: string | null;\n  timestamp: string;\n  url: string;\n  userAgent: string;\n}\n\ninterface ErrorBoundaryProps {\n  children: ReactNode;\n  /** Optional custom fallback. Receives the error and a retry function. */\n  fallback?: (error: Error, retry: () => void) => ReactNode;\n  /** Optional hook to forward errors to a logging service (Sentry, Datadog, etc.). */\n  onError?: (details: ErrorLogDetails) => void;\n}\n\ninterface ErrorBoundaryState {\n  error: Error | null;\n}\n\nexport class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {\n  state: ErrorBoundaryState = { error: null };\n\n  static getDerivedStateFromError(error: Error): ErrorBoundaryState {\n    // Switch to fallback UI on the next render.\n    return { error };\n  }\n\n  componentDidCatch(error: Error, info: ErrorInfo): void {\n    const details: ErrorLogDetails = {\n      error,\n      componentStack: info.componentStack,\n      timestamp: new Date().toISOString(),\n      url: window.location.href,\n      userAgent: navigator.userAgent,\n    };\n\n    console.error(\"[ErrorBoundary] Render error:\", details);\n    this.props.onError?.(details);\n  }\n\n  retry = (): void => {\n    this.setState({ error: null });\n  };\n\n  render(): ReactNode {\n    const { error } = this.state;\n    const { children, fallback } = this.props;\n\n    if (error) {\n      if (fallback) return fallback(error, this.retry);\n\n      return (\n        <div role=\"alert\" style={{ padding: 16 }}>\n          <h2>Something went wrong.</h2>\n          <pre style={{ whiteSpace: \"pre-wrap\", color: \"#b00020\" }}>\n            {error.message}\n          </pre>\n          <button type=\"button\" onClick={this.retry}>\n            Try again\n          </button>\n        </div>\n      );\n    }\n\n    return children;\n  }\n}\n```\n\n**Usage:**\n\n```tsx\nimport { ErrorBoundary } from \"./ErrorBoundary\";\n\n<ErrorBoundary\n  onError={({ error, componentStack, timestamp }) => {\n    // e.g. Sentry.captureException(error, { extra: { componentStack, timestamp } });\n  }}\n>\n  <Dashboard />\n</ErrorBoundary>\n```\n\n**Notes:**\n\n- **Retry only re-renders the children.** If the error came from bad data or state that still exists, the retry will fail again and show the fallback. To reset the subtree completely, you can also change a `key` on the boundary or the child.\n- **Error boundaries don't catch** errors in event handlers, async code (`setTimeout`, promises), or the boundary itself. Handle those with try/catch or `.catch()`.\n- **Production logging:** the `console.error` call is useful in development. In production, rely on the `onError` hook to send errors to your monitoring service."
+   },
+   {
+    "out": 1469,
+    "in": 653,
+    "text": "```tsx\n// ErrorBoundary.tsx\nimport { Component, type ErrorInfo, type ReactNode } from \"react\";\n\nexport interface ErrorLogDetails {\n  error: Error;\n  componentStack?: string | null;\n  timestamp: string;\n  url: string;\n  userAgent: string;\n}\n\ninterface ErrorBoundaryProps {\n  children: ReactNode;\n  /** Optional custom fallback. Receives the error and a retry function. */\n  fallback?: (error: Error, retry: () => void) => ReactNode;\n  /** Optional hook to send errors to a logging service (e.g. Sentry). */\n  onError?: (details: ErrorLogDetails) => void;\n  /** Optional callback when the user clicks retry. */\n  onReset?: () => void;\n}\n\ninterface ErrorBoundaryState {\n  error: Error | null;\n}\n\nexport class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {\n  state: ErrorBoundaryState = { error: null };\n\n  static getDerivedStateFromError(error: Error): ErrorBoundaryState {\n    return { error };\n  }\n\n  componentDidCatch(error: Error, info: ErrorInfo): void {\n    const details: ErrorLogDetails = {\n      error,\n      componentStack: info.componentStack,\n      timestamp: new Date().toISOString(),\n      url: window.location.href,\n      userAgent: navigator.userAgent,\n    };\n\n    console.error(\"[ErrorBoundary] Render error:\", {\n      message: error.message,\n      stack: error.stack,\n      componentStack: info.componentStack,\n      timestamp: details.timestamp,\n      url: details.url,\n    });\n\n    this.props.onError?.(details);\n  }\n\n  handleRetry = (): void => {\n    this.setState({ error: null });\n    this.props.onReset?.();\n  };\n\n  render(): ReactNode {\n    const { error } = this.state;\n    const { children, fallback } = this.props;\n\n    if (error) {\n      if (fallback) return fallback(error, this.handleRetry);\n\n      return (\n        <div role=\"alert\" style={{ padding: \"1rem\", border: \"1px solid #f5c2c7\", borderRadius: 8 }}>\n          <h2>Something went wrong.</h2>\n          <p>{error.message}</p>\n          <button type=\"button\" onClick={this.handleRetry}>\n            Try again\n          </button>\n        </div>\n      );\n    }\n\n    return children;\n  }\n}\n```\n\n**Usage:**\n\n```tsx\nimport { ErrorBoundary } from \"./ErrorBoundary\";\n\nfunction App() {\n  return (\n    <ErrorBoundary\n      onError={({ error, componentStack, timestamp }) => {\n        // Send to your logging service here, e.g. Sentry.captureException(error)\n      }}\n    >\n      <Dashboard />\n    </ErrorBoundary>\n  );\n}\n```\n\n**Notes:**\n\n- `getDerivedStateFromError` switches the boundary to fallback mode during render. `componentDidCatch` runs afterward and handles logging, since it's allowed to have side effects.\n- Retry clears the error and re-mounts the children. If the underlying cause persists, the boundary will catch the error again.\n- Error boundaries only catch errors during rendering, lifecycle methods, and constructors in their child tree. They do not catch errors in event handlers, async code (`setTimeout`, promises), or server rendering. Handle those with try/catch or a global `unhandledrejection` listener.\n- Error boundaries must be class components. React has no hook equivalent yet, so use a library like `react-error-boundary` if you prefer a hook-based API."
+   }
+  ],
+  "en0": [
+   {
+    "out": 772,
+    "in": 632,
+    "text": "React re-renders a child whenever its parent renders, by default. Re-rendering the parent calls the child's function again, even if the child's props haven't changed. This is normal, and it's usually cheap.\n\nTo skip the child's render when its props are unchanged, wrap it in `React.memo`:\n\n```jsx\nconst Child = React.memo(function Child({ name }) {\n  return <div>{name}</div>;\n});\n```\n\n`memo` compares props shallowly (`Object.is` on each prop). It only helps if the props are actually stable, and the most common reason it doesn't help is that the parent creates new references on every render:\n\n- **Inline objects, arrays, or functions** are new each time: `style={{ color: 'red' }}`, `items={[1, 2]}`, `onClick={() => ...}`. Stabilize them with `useMemo` and `useCallback`.\n- **Components passed as props or defined inside another component** get remounted or re-created. Define them at module level.\n\n```jsx\nconst handleClick = useCallback(() => setCount(c => c + 1), []);\nconst items = useMemo(() => [1, 2], []);\n```\n\nOther things to check:\n\n- **Context**: any component consuming a context re-renders when that context's value changes, even if it's wrapped in `memo`. Pass a memoized value to the provider, or split the context.\n- **State placement**: if state lives high in the tree, every update re-renders everything below it. Moving the state closer to where it's used often fixes this more cleanly than memoizing.\n- **StrictMode**: in development, React renders components twice on purpose to surface side effects. This doesn't happen in production builds.\n\nDon't memoize everything by default. Measure first with the React DevTools Profiler (\"Highlight updates when components render\" is also useful), and only optimize components that are actually slow.\n\nIf you share the parent and child code, I can point to the specific cause."
+   },
+   {
+    "out": 859,
+    "in": 632,
+    "text": "React re-renders a child whenever its parent renders, unless you tell it not to. This is the default behavior, not a bug. A child only skips rendering when it's wrapped in `React.memo` and its props are shallowly equal to the previous props.\n\nCommon causes:\n\n1. **New object, array, or function props on each render.** `{}`, `[]`, and `() => {}` create new references every time, so `Object.is` sees them as changed.\n2. **The child isn't memoized.** Without `React.memo`, the child re-renders even when its props are identical.\n3. **Context changes.** Any consumer of a context re-renders when its value changes, even if it doesn't use the changed part.\n\nFixes:\n\n```jsx\nconst Child = React.memo(function Child({ onSelect, items }) {\n  // ...\n});\n\nfunction Parent() {\n  const [count, setCount] = useState(0);\n  const [items] = useState(initialItems);\n\n  // Stable references, so Child's memo check passes\n  const handleSelect = useCallback((id) => {\n    console.log(id);\n  }, []);\n\n  return (\n    <>\n      <button onClick={() => setCount(c => c + 1)}>{count}</button>\n      <Child items={items} onSelect={handleSelect} />\n    </>\n  );\n}\n```\n\nOther options:\n\n- **Move state down.** Put state in the component that uses it, so the parent doesn't re-render at all.\n- **Pass elements as `children`.** Content passed as `children` from a grandparent doesn't re-render when the middle component's state changes.\n- **Use `useMemo`** for expensive derived values or to stabilize object props.\n\nKeep in mind:\n\n- `React.memo` only does a shallow comparison, so memoizing a child whose props change on every render adds cost without benefit.\n- In development with StrictMode, React intentionally renders components twice to surface side effects. This doesn't happen in production.\n- Re-renders are cheap for most components. Measure with the React DevTools Profiler before optimizing.\n\nIf you share the component code, I can point to the specific cause."
+   }
+  ],
+  "en1": [
+   {
+    "out": 706,
+    "in": 625,
+    "text": "Database connection pooling is a technique where an application keeps a set of open database connections ready to reuse, instead of opening a new connection for every request.\n\n**Why it matters:**\n- Opening a connection is expensive. It involves a TCP handshake, authentication, and session setup, which can take milliseconds to hundreds of milliseconds.\n- Databases can only handle a limited number of simultaneous connections. Unbounded connections from many app instances can overwhelm them.\n\n**How it works:**\n1. At startup, the pool opens a set of connections (often a minimum number).\n2. When code needs the database, it borrows a connection from the pool.\n3. When done, it returns the connection to the pool rather than closing it.\n4. If all connections are busy, new requests wait in a queue, up to a timeout, or the pool creates more connections up to a maximum.\n5. Idle connections beyond the minimum may be closed after a period of inactivity.\n\n**Key settings:**\n- **Minimum/maximum pool size:** Bounds on how many connections exist.\n- **Checkout/acquire timeout:** How long a request waits for a free connection.\n- **Idle timeout:** When unused connections are closed.\n- **Max lifetime:** Forces connections to be recycled periodically, which helps with load balancing and stale connections.\n- **Connection validation:** Checks that a connection is still alive before handing it out.\n\n**Common examples:**\n- Java: HikariCP, Apache DBCP\n- Node.js: `pg.Pool` for PostgreSQL, `mysql2` pools\n- Python: SQLAlchemy's pool, `psycopg_pool`\n- Go: `database/sql` has a built-in pool\n- External poolers: PgBouncer, ProxySQL, RDS Proxy\n\n**Tips:**\n- Size the pool based on the database's capacity, not the number of app threads. A pool of about 10 to 20 connections often outperforms a much larger one.\n- Across many app instances, total connections = instances × pool size, so keep this under the database's limit.\n- Always return connections to the pool, usually by closing them in a `finally` block or using a context manager, to avoid leaks."
+   },
+   {
+    "out": 746,
+    "in": 625,
+    "text": "A **database connection pool** is a set of open, reusable database connections that an application keeps ready, instead of opening a new connection for every request.\n\n**Why it matters:** Opening a database connection is expensive. It involves a network handshake, authentication, and session setup, which can take milliseconds to hundreds of milliseconds. Under load, creating and tearing down a connection per request wastes time and resources, and can exhaust the database's connection limit.\n\n**How it works:**\n\n1. **Startup:** The pool opens a number of connections (a minimum size) and keeps them alive.\n2. **Checkout:** When code needs to query, it borrows a connection from the pool.\n3. **Use:** The connection runs the query or transaction.\n4. **Return:** The connection goes back to the pool for reuse rather than being closed.\n5. **Scaling:** If demand rises, the pool can open more connections up to a maximum size. If all connections are busy, requests wait in a queue, up to a timeout.\n6. **Maintenance:** Idle connections may be closed after a period, and broken connections are discarded and replaced.\n\n**Key settings:**\n\n- **Minimum/initial size:** Connections kept open at all times.\n- **Maximum size:** Upper bound on concurrent connections.\n- **Checkout timeout:** How long a request waits for a free connection before failing.\n- **Idle timeout:** How long unused connections live before being closed.\n- **Max lifetime:** Forces connections to be recycled periodically.\n\n**Example:** In Java, HikariCP is a common pool. In Node.js, `pg` provides `Pool`. In Python, SQLAlchemy and psycopg pools handle this.\n\n**Common pitfalls:**\n\n- **Pool too large:** Many connections can overload the database. A smaller pool often performs better than a large one.\n- **Connection leaks:** Forgetting to return a connection exhausts the pool and causes timeouts.\n- **Multiple pools:** Several application instances each with large pools can exceed the database's total connection limit.\n\nFor high-scale systems, an external pooler such as PgBouncer sits between applications and the database to share connections across many clients."
+   }
+  ],
+  "en2": [
+   {
+    "out": 404,
+    "in": 629,
+    "text": "TCP (Transmission Control Protocol) is **connection-oriented and reliable**. It establishes a connection via a three-way handshake, guarantees in-order delivery, retransmits lost packets, and applies flow and congestion control. The cost is more overhead and latency. Use it for web pages, email, file transfers, and anything where every byte must arrive intact.\n\nUDP (User Datagram Protocol) is **connectionless and best-effort**. It sends independent datagrams with no handshake, no delivery guarantee, no ordering, and no retransmission. It has less overhead and lower latency. Use it for DNS, video/voice streaming, online games, and DHCP, where speed matters more than perfect delivery or the application handles loss itself.\n\n| Feature | TCP | UDP |\n|---|---|---|\n| Connection | Required (handshake) | None |\n| Reliability | Guaranteed delivery | Not guaranteed |\n| Ordering | Preserved | Not preserved |\n| Header size | 20+ bytes | 8 bytes |\n| Speed/latency | Slower | Faster |\n| Flow/congestion control | Yes | No |\n| Unit of transfer | Byte stream | Discrete datagrams |"
+   },
+   {
+    "out": 530,
+    "in": 629,
+    "text": "TCP (Transmission Control Protocol) and UDP (User Datagram Protocol) are both transport-layer protocols, but they make different trade-offs:\n\n| | **TCP** | **UDP** |\n|---|---|---|\n| **Connection** | Connection-oriented (3-way handshake) | Connectionless (no handshake) |\n| **Reliability** | Guaranteed delivery, retransmits lost packets | No guarantees; packets can be lost |\n| **Ordering** | Delivers data in order | No ordering; packets may arrive out of order |\n| **Flow/congestion control** | Yes | No |\n| **Overhead** | Higher (larger headers, ~20 bytes minimum, plus state) | Lower (8-byte header) |\n| **Speed/latency** | Slower to start, more latency due to retransmits | Faster, lower latency |\n| **Delivery model** | Byte stream | Discrete datagrams (message boundaries preserved) |\n| **Broadcast/multicast** | Not supported | Supported |\n\n**Common uses**\n\n- **TCP:** web (HTTP/HTTPS), email (SMTP, IMAP), file transfer (FTP, SFTP), SSH, databases\n- **UDP:** DNS, video/voice streaming, online games, VoIP, DHCP, QUIC/HTTP/3 (built on UDP with its own reliability)\n\n**Rule of thumb:** Use TCP when every byte must arrive correctly and in order. Use UDP when speed and low latency matter more than perfect delivery, or when the application wants to handle reliability itself."
+   }
+  ],
+  "en3": [
+   {
+    "out": 1164,
+    "in": 636,
+    "text": "Start by confirming it's a leak and finding what's growing, then fix the retaining code.\n\n**1. Confirm the growth**\n\nLog memory periodically:\n\n```js\nsetInterval(() => {\n  const m = process.memoryUsage();\n  console.log({ rss: m.rss, heapUsed: m.heapUsed, external: m.external });\n}, 60_000).unref();\n```\n\nSteady growth in `heapUsed` after garbage collection points to a JS-heap leak. Growth in `rss` or `external` with flat `heapUsed` points to native memory, such as Buffers or addons.\n\n**2. Take heap snapshots and compare them**\n\n- Run with `node --inspect app.js`, open `chrome://inspect` in Chrome, and go to the Memory tab.\n- Take a snapshot, run load, take a second snapshot, and use the \"Comparison\" view to see which constructors are accumulating.\n- Or write one from code: `require('v8').writeHeapSnapshot()`. Expose it behind an authenticated admin route or a timer, since it pauses the process.\n\nOn Windows, `--heapsnapshot-signal` isn't available, so use one of the options above.\n\n**3. Profile allocations if needed**\n\n`node --heap-prof app.js` writes a `.heapprofile` on exit. Or use `clinic heapprofiler -- node app.js`.\n\n**4. Fix the usual culprits**\n\n- **Unbounded caches or Maps/Sets:** add a size limit or TTL (`lru-cache` is a good option), or use a `WeakMap` when keys are objects.\n- **Event listeners never removed:** every `emitter.on()` in a per-request or per-connection path needs a matching `off()`/`removeListener()`. Watch for `MaxListenersExceededWarning`, which is a strong hint.\n- **Timers not cleared:** `setInterval` and `setTimeout` created per request or per object must be cleared when that object is done.\n- **Closures holding large data:** a long-lived callback that captures a big object keeps it alive. Null out references or move the closure's data.\n- **Arrays or logs that only grow:** `push` into a module-level array with no cap is a classic leak.\n- **Pending promises or streams:** unresolved promises, unclosed streams, and sockets that never end keep their buffers alive. Add timeouts and call `destroy()` on error paths.\n- **Request-scoped state stored globally:** check for module-level variables that accumulate per-request data.\n\n**5. Verify**\n\nRun the same load test before and after the fix. Heap usage should plateau after GC rather than climb linearly. To make GC more observable during testing, run with `node --expose-gc` and call `global.gc()` before measuring.\n\nIf you share the suspect code or a snapshot's top retainers, I can help pinpoint the cause."
+   },
+   {
+    "out": 1384,
+    "in": 636,
+    "text": "Start by confirming the growth is a leak, then find what's retaining memory.\n\n**1. Confirm it's a leak**\nLog memory periodically and watch whether `heapUsed` keeps climbing after garbage collection:\n\n```js\nsetInterval(() => {\n  const m = process.memoryUsage();\n  console.log(`rss=${(m.rss/1e6).toFixed(1)}MB heapUsed=${(m.heapUsed/1e6).toFixed(1)}MB external=${(m.external/1e6).toFixed(1)}MB`);\n}, 10_000).unref();\n```\n\nA sawtooth pattern that returns to a baseline is normal. A steadily rising floor is a leak. If `external` or `arrayBuffers` grows, the leak is in Buffers or native addons rather than JS objects.\n\n**2. Take heap snapshots and compare them**\nRun with the inspector enabled:\n\n```\nnode --inspect app.js\n```\n\nOpen `chrome://inspect` in Chrome (or Edge), click \"inspect\", and go to the Memory tab. Then:\n- Take a snapshot shortly after startup.\n- Let the process run under load, then force GC (the trash-can icon) and take a second snapshot.\n- Switch the second snapshot to \"Comparison\" view and sort by \"# Delta\" or \"Size Delta\".\n\nThe objects with large positive deltas, and their retainer chains (shown at the bottom panel), point to the source.\n\nYou can also generate snapshots from code:\n\n```js\nconst v8 = require('v8');\nv8.writeHeapSnapshot(); // writes a .heapsnapshot file to the cwd\n```\n\nTo make this easier, run Node with `--expose-gc` and call `global.gc()` before each snapshot.\n\n**3. Common causes and fixes**\n\n- **Unbounded caches or Maps/arrays.** Add a size limit or TTL, or use an LRU cache (e.g., `lru-cache`). Use `WeakMap`/`WeakRef` when keys are objects that should be collectable.\n- **Event listeners that are never removed.** Look for `MaxListenersExceededWarning`. Call `removeListener`/`off` on teardown, or use `events.once` and `AbortSignal` options.\n- **Timers and intervals never cleared.** Store the handle and call `clearInterval`/`clearTimeout` when the work is done.\n- **Closures capturing large objects.** A callback that references a big variable keeps it alive for as long as the callback lives.\n- **Unclosed resources.** Sockets, DB connections, file handles, and streams that aren't destroyed. Use `stream.pipeline` and always release connections in `finally`.\n- **Promises that never settle.** Pending promises hold their closures. Add timeouts to external calls.\n- **Accumulating per-request state.** Attaching data to a long-lived object (a shared logger, a global array, `emitter.on` inside a request handler) grows with every request.\n- **Buffers.** Large `Buffer`s held in memory or retained by slices of a bigger buffer.\n\n**4. Tools that help**\n- `clinic heapprofiler` or `clinic doctor` (from the Clinic.js suite) for guided profiling.\n- `--heap-prof` flag to produce a sampling profile for analysis.\n- `--trace-gc` to see how often GC runs and how much it frees.\n- `heapdump` or `@datadog/pprof`/`pprof` for production-style sampling.\n\n**5. Practical workflow**\n1. Reproduce under realistic load, ideally with a load tool like `autocannon`.\n2. Take two snapshots as described above.\n3. Find the biggest growing constructor in the comparison view.\n4. Follow its retainer chain back to the code holding the reference.\n5. Fix, then rerun the same load and confirm the floor stays flat.\n\nIf you share the snapshot's top growing objects or the code around the suspected retainer, I can help pinpoint the cause."
+   }
+  ],
+  "en4": [
+   {
+    "out": 781,
+    "in": 633,
+    "text": "EXPLAIN shows the **query execution plan** the database planner intends to use for a SQL statement, without running it (unless you use `EXPLAIN ANALYZE`, covered below). It tells you how the database will find and combine the data.\n\n**What it reveals:**\n\n- **Scan types:** whether the table is read fully (sequential/full scan) or through an index (index scan, index seek, etc.).\n- **Join strategy:** nested loop, hash join, or merge join, and the order in which tables are joined.\n- **Estimated cost:** a relative unit (not milliseconds) for each step, usually shown as a startup cost and total cost.\n- **Estimated rows:** how many rows the planner expects at each step. Large gaps between estimated and actual rows often point to stale statistics.\n- **Estimated row width:** the approximate size of each row.\n- **Sorts, aggregations, and filters:** where these happen and whether they spill to disk.\n\n**Example (PostgreSQL):**\n\n```sql\nEXPLAIN SELECT * FROM orders WHERE customer_id = 42;\n```\n\n```\nIndex Scan using idx_orders_customer on orders  (cost=0.29..8.31 rows=3 width=64)\n  Index Cond: (customer_id = 42)\n```\n\nThis means the planner will use an index rather than reading the whole table.\n\n**EXPLAIN ANALYZE** actually executes the query and adds real timings and row counts next to the estimates. Use it to confirm whether the planner's guesses were accurate. Be careful with it on statements that modify data, since it really runs them. Wrap those in a transaction you roll back.\n\n**Common uses:**\n- Finding full table scans on large tables that need indexes\n- Spotting inefficient join orders\n- Checking whether an index is actually used\n- Diagnosing slow sorts or temporary disk usage\n\n**Syntax varies by database:**\n- PostgreSQL / MySQL 8+: `EXPLAIN` (plus `EXPLAIN ANALYZE`)\n- SQL Server: `SET SHOWPLAN_ALL ON` or the graphical execution plan\n- Oracle: `EXPLAIN PLAN FOR ...` then `SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY);`\n\nTell me which database you're using and I can explain its output in more detail."
+   },
+   {
+    "out": 837,
+    "in": 633,
+    "text": "EXPLAIN shows the **execution plan** the database planner chose for a query, without necessarily running it. It tells you how the database intends to find and combine the data.\n\nKey information it reveals:\n\n- **Scan types:** whether tables are read fully (sequential/full scan) or via an index (index scan, index seek).\n- **Join methods:** nested loop, hash join, or merge join, and the order in which tables are joined.\n- **Index usage:** which indexes, if any, the planner will use.\n- **Row estimates:** how many rows the planner expects at each step.\n- **Cost estimates:** a relative cost (startup and total) for each step, used to pick the plan.\n- **Sorts and aggregates:** whether extra work is needed for `ORDER BY`, `GROUP BY`, or `DISTINCT`, and whether it spills to disk.\n- **Width:** the estimated average size of each returned row.\n\nExample (PostgreSQL):\n\n```sql\nEXPLAIN SELECT * FROM orders WHERE customer_id = 42;\n```\n\n```\nIndex Scan using idx_orders_customer on orders  (cost=0.29..8.31 rows=1 width=64)\n  Index Cond: (customer_id = 42)\n```\n\nThis shows the planner will use an index rather than scanning the whole table.\n\n**Variants:**\n\n- `EXPLAIN ANALYZE` actually runs the query and adds real timings and actual row counts next to the estimates. Comparing estimated and actual rows is the usual way to spot bad statistics. Note that it does execute the query, so be careful with `INSERT`, `UPDATE`, or `DELETE` (wrap them in a transaction you roll back).\n- Options like `BUFFERS`, `VERBOSE`, or `FORMAT JSON` add more detail (PostgreSQL).\n\n**Syntax and output differ by database:**\n\n- **MySQL:** `EXPLAIN` with columns like `type`, `key`, `rows`, and `Extra`. `EXPLAIN ANALYZE` is available in recent versions.\n- **SQL Server:** `SET SHOWPLAN_ALL ON` or the graphical execution plan.\n- **Oracle:** `EXPLAIN PLAN FOR ...` followed by `SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY);`\n- **SQLite:** `EXPLAIN QUERY PLAN` gives a simpler summary.\n\nTell me which database you're using and I can explain its output in more detail."
+   }
+  ],
+  "en5": [
+   {
+    "out": 539,
+    "in": 627,
+    "text": "Hash tables use two main strategies when two keys map to the same bucket:\n\n**1. Separate chaining**\nEach bucket holds a linked list (or another small container) of all entries that hash to it. Lookup hashes the key, then searches that bucket's list.\n- Simple to implement and tolerant of high load factors.\n- Performance degrades linearly with chain length if the table fills up or the hash function is poor.\n\n**2. Open addressing**\nAll entries live in the array itself. On collision, the table probes for another empty slot using a fixed rule:\n- **Linear probing:** check `h+1, h+2, ...`. Simple and cache-friendly, but prone to clustering.\n- **Quadratic probing:** check `h+1², h+2², ...`. Reduces primary clustering but can miss empty slots if the table is nearly full.\n- **Double hashing:** use a second hash function to set the probe step size. Spreads entries well and avoids clustering.\n\nDeletion in open addressing requires tombstone markers so that probe sequences aren't broken.\n\n**Keeping collisions manageable**\n- **Load factor:** when the ratio of entries to buckets passes a threshold (often around 0.7 for open addressing), the table resizes and rehashes.\n- **Good hash functions:** distribute keys uniformly so buckets fill evenly.\n- **Randomized or seeded hashing:** prevents attackers from crafting keys that all collide.\n\n**Tradeoffs**\n- Chaining uses extra memory for pointers but handles deletion cleanly.\n- Open addressing uses memory more compactly and has better locality, but is more sensitive to load factor."
+   },
+   {
+    "out": 517,
+    "in": 627,
+    "text": "A hash table handles collisions, which occur when two keys map to the same index, using one of two main strategies:\n\n**1. Chaining**\nEach bucket holds a linked list (or another small collection) of all entries that hash to it. Lookups scan the list at that index.\n- Simple to implement and never \"fills up\" in the same way.\n- Performance degrades linearly with load factor if chains grow long.\n\n**2. Open addressing**\nAll entries live in the array itself. On a collision, the table probes for another empty slot using a probe sequence:\n- **Linear probing:** check `i+1, i+2, ...`. Simple and cache-friendly, but suffers from clustering.\n- **Quadratic probing:** check `i+1², i+2², ...`. Reduces primary clustering.\n- **Double hashing:** use a second hash function to set the step size. Minimizes clustering.\n\nWith open addressing, deletions need a special \"tombstone\" marker so lookups don't stop early. The table also needs resizing once the load factor gets high, typically around 0.7 for linear probing.\n\n**Other techniques**\n- **Cuckoo hashing:** each key has two possible slots. On collision, the existing key is kicked to its alternate slot. Lookups take at most two probes.\n- **Robin Hood hashing:** during probing, an entry that has traveled farther from its home slot can displace one that is closer, which evens out probe lengths.\n\nIn practice, Python's `dict` uses open addressing with a perturbed probe sequence, and Java's `HashMap` uses chaining that converts to balanced trees when chains get long."
+   }
+  ],
+  "en6": [
+   {
+    "out": 867,
+    "in": 632,
+    "text": "CORS errors happen when your browser blocks a request from one origin (scheme, domain, and port) to another because the server didn't send permission headers. The browser enforces this, not the server. Common causes:\n\n1. **Missing `Access-Control-Allow-Origin` header.** The API server doesn't allow your frontend's origin. Fix this on the server by adding the header, for example `Access-Control-Allow-Origin: http://localhost:3000`.\n2. **Preflight failure.** For requests with custom headers (like `Authorization`), `Content-Type: application/json`, or methods like `PUT`/`DELETE`, the browser sends an `OPTIONS` request first. If the server doesn't respond to `OPTIONS` with the right headers (`Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`), the request fails.\n3. **Credentials mismatch.** If you use `credentials: 'include'` or send cookies, the server can't respond with `Access-Control-Allow-Origin: *`. It must name the exact origin and set `Access-Control-Allow-Credentials: true`.\n4. **Error responses without headers.** A 500 or 401 response may lack CORS headers, so the browser reports a CORS error even though the real problem is the server error. Check the Network tab for the actual status code.\n5. **Wrong URL or port.** A redirect (for example HTTP to HTTPS, or a trailing-slash redirect) can drop CORS headers.\n\n**Quick ways to diagnose:**\n- Open DevTools → Network, click the failed request, and check the response headers for `Access-Control-Allow-Origin`. Also check the status code of the `OPTIONS` request if one was sent.\n- Test the endpoint outside the browser with `curl -i -X OPTIONS <url> -H \"Origin: http://localhost:3000\"` to see what the server returns.\n\n**Fixes depending on your setup:**\n- **Your own backend:** Add CORS middleware (e.g., `cors` in Express, `flask-cors` in Flask, `CORSMiddleware` in FastAPI) and allow your frontend's origin.\n- **Third-party API:** You can't fix their headers. Call it through your own backend, or use a dev proxy (Vite `server.proxy`, Next.js `rewrites`, or CRA's `proxy` field).\n\nIf you share the error message, the request code, and the server stack (or the response headers), I can point to the specific cause."
+   },
+   {
+    "out": 723,
+    "in": 632,
+    "text": "CORS errors happen when your browser blocks a request from one origin (scheme, host, and port) to another because the server didn't send the right permission headers. The server has to allow it, so the usual fix is server-side.\n\nCommon causes:\n\n1. **Server doesn't send CORS headers.** The response lacks `Access-Control-Allow-Origin`. Add it on the server, for example `Access-Control-Allow-Origin: http://localhost:3000`.\n2. **Preflight request fails.** For requests with custom headers, a JSON `Content-Type`, or methods like PUT/DELETE, the browser first sends an `OPTIONS` request. If the server doesn't answer it with the right headers (`Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`), the real request never goes out.\n3. **Credentials mismatch.** If you use `credentials: 'include'` (cookies or auth headers), the server can't respond with `Access-Control-Allow-Origin: *`. It must name the specific origin and send `Access-Control-Allow-Credentials: true`.\n4. **Wrong URL or port.** Your frontend on `localhost:3000` calling `localhost:5000` counts as cross-origin, even though it's the same machine.\n5. **Error responses lack CORS headers.** A 500 or 404 without CORS headers shows up as a CORS error, hiding the real problem. Check the Network tab for the actual status code.\n6. **Redirects.** A redirect to another origin during a CORS request can fail.\n\nQuick fixes for development:\n- **Express (Node):** `npm install cors`, then `app.use(require('cors')())`\n- **Vite/Webpack:** configure a dev server proxy so requests go through your own origin.\n- **Flask:** `pip install flask-cors`, then `CORS(app)`\n\nTo pinpoint your issue, tell me:\n- Your frontend and backend stack\n- The exact error message from the console\n- The request URL and method\n- Whether you're sending cookies or auth headers"
+   }
+  ],
+  "en7": [
+   {
+    "out": 378,
+    "in": 631,
+    "text": "A debouncer delays acting on input until the user has stopped typing for a set interval (commonly 200–500 ms). Each keystroke resets the timer, so only the final pause triggers the action.\n\nOn a search input, this matters because:\n\n- **Fewer requests:** Without it, every keystroke can fire an API call. Typing \"react\" could send five requests (`r`, `re`, `rea`, `reac`, `react`), most of which are wasted.\n- **Less server and client load:** Fewer queries hit your database or search service, and fewer re-renders or DOM updates happen while the user is still typing.\n- **Fewer race conditions:** Responses to earlier, partial queries can arrive after later ones and overwrite the results the user actually wants.\n- **Lower cost:** If each search is metered (third-party search APIs, AI embeddings, and so on), debouncing cuts usage substantially.\n- **Smoother UI:** Results don't flicker or reorder with every keystroke.\n\nThe trade-off is a small delay before results appear. Pick an interval short enough to feel responsive. Also consider a minimum query length, and cancelling in-flight requests when a new one starts."
+   },
+   {
+    "out": 306,
+    "in": 631,
+    "text": "A debouncer delays acting on input until the user stops typing for a set interval (commonly 200 to 500 ms). Each keystroke resets the timer, so the search runs once after a pause instead of on every keystroke.\n\nThe benefits:\n\n- **Fewer API or server requests:** Typing \"react\" would otherwise send five requests (r, re, rea, reac, react). With a debounce, only one goes out.\n- **Less wasted work:** Expensive filtering, rendering, or database queries don't run for intermediate inputs the user never meant to search for.\n- **Fewer race conditions:** Out-of-order responses are less likely to overwrite newer results with stale ones.\n- **Lower cost and load:** This matters if you pay per request or have rate limits.\n- **Smoother UI:** Results don't flicker or jump with every keystroke.\n\nThe tradeoff is a small delay before results appear, so the interval should be short enough to feel responsive."
+   }
+  ],
+  "en8": [
+   {
+    "out": 482,
+    "in": 628,
+    "text": "**Merge** combines two branches by creating a new commit that has both branches as parents. The history is preserved exactly as it happened, including the branch points.\n\n**Rebase** moves your branch's commits so they sit on top of another branch's latest commit. Git replays each commit onto the new base, creating new commits with new hashes. The result is a straight, linear history.\n\n```\nMerge:                          Rebase:\nA---B---C  (main)               A---B---C  (main)\n     \\       \\                           \\\n      D---E---M  (merged)                 D'---E'  (feature, rebased)\n```\n\n**Key differences:**\n\n| | Merge | Rebase |\n|---|---|---|\n| History | Non-linear, shows branches and merges | Linear, looks like one line of work |\n| Commits | Originals kept unchanged | Rewritten with new hashes |\n| Extra commit | Creates a merge commit | No merge commit |\n| Conflicts | Resolved once, at the merge | Can recur for each replayed commit |\n| Safety | Safe on shared branches | Rewrites history, so avoid on branches others have pulled |\n\n**Rule of thumb:** Rebase your own local or feature branch onto the latest main to keep it up to date and tidy before opening a PR. Use merge to integrate finished work into a shared branch, since it doesn't rewrite any commits."
+   },
+   {
+    "out": 422,
+    "in": 628,
+    "text": "**Merge** combines two branches by creating a new commit that has both branches as parents. History is preserved exactly as it happened, including the branch point.\n\n**Rebase** replays your branch's commits on top of another branch's latest commit. The commits are rewritten with new hashes, producing a linear history with no merge commit.\n\n```\nBefore:   A---B---C  (main)\n               \\\n                D---E  (feature)\n\ngit merge main (on feature):\nA---B---C---------M  (feature)\n     \\           /\n      D---------E\n\ngit rebase main (on feature):\nA---B---C---D'---E'  (feature)\n```\n\n**Trade-offs:**\n\n- **Merge** is safe for shared branches because it never rewrites existing commits. The cost is a messier history with extra merge commits.\n- **Rebase** gives a clean, linear history that is easier to read and bisect. But it rewrites commits, so you should never rebase commits others have already pulled. Use `git push --force-with-lease` after rebasing a pushed branch.\n\n**Rule of thumb:** rebase your own local or private feature branches to stay current with the base branch, and merge when integrating shared branches."
+   }
+  ],
+  "en9": [
+   {
+    "out": 312,
+    "in": 634,
+    "text": "**Use a queue** when each message should be handled by exactly one consumer. Typical cases:\n\n- Distributing work across a pool of workers (e.g., image resizing, sending emails)\n- Task processing where each job must run once\n- Load leveling, where producers outpace consumers and messages should wait\n\n**Use a topic** when each message should be delivered to every interested subscriber. Typical cases:\n\n- Event notification (e.g., \"order placed\" consumed by billing, inventory, and analytics)\n- Fan-out to multiple independent services\n- Services that need to react to the same event without knowing about each other\n\n**Quick rule:** If the question is \"who should do this work?\", use a queue. If the question is \"who needs to know this happened?\", use a topic.\n\nMany systems combine them. For example, a topic fans out an event to several services, and each service has its own queue for processing it."
+   },
+   {
+    "out": 499,
+    "in": 634,
+    "text": "A **queue** and a **topic** solve different delivery problems:\n\n**Use a queue (point-to-point) when:**\n- Each message should be processed by exactly one consumer.\n- You're distributing work across a pool of workers (e.g., image resizing, sending emails, payment processing).\n- You want load balancing: adding consumers increases throughput.\n- Messages are tasks to be completed, and once one worker handles it, the others shouldn't.\n\n**Use a topic (publish/subscribe) when:**\n- Each message should be delivered to multiple independent consumers.\n- Different services need to react to the same event (e.g., an `OrderPlaced` event triggers inventory, billing, and notifications).\n- Consumers are decoupled, and new subscribers can be added without changing the publisher.\n- You're broadcasting events or state changes.\n\n**Rule of thumb:** If the message is a *command or task* (\"resize this image\"), use a queue. If it's an *event or fact* (\"order 123 was placed\"), use a topic.\n\n**Common hybrid pattern:** Use a topic for fan-out, where each subscriber gets its own queue. This gives every subscriber independent processing and lets each one scale its own workers. Examples include SNS→SQS, Kafka consumer groups, and RabbitMQ fanout exchanges bound to queues.\n\nNote that terminology varies by system. Kafka uses \"topics\" for both, with consumer groups providing queue-like behavior, and Google Pub/Sub and Azure Service Bus have their own variations."
+   }
+  ]
+ },
+ "flight": {
+  "react-rerender": [
+   {
+    "out": 121,
+    "in": 1665,
+    "text": "Cause: a new object literal is created on every render. `{}` !== `{}`, so React.memo or useEffect deps see a \"changed\" prop even when contents match.\n\nFix: memoize the object.\n\n```jsx\nconst style = useMemo(() => ({ color: 'red' }), []);\n<Child style={style} />\n```\n\nOr hoist it outside the component if it's static."
+   },
+   {
+    "out": 100,
+    "in": 1665,
+    "text": "Inline object literal prop → new reference every parent render → child memo bypassed.\n\nFix: memoize the object in parent.\n```jsx\nconst style = useMemo(() => ({ color: 'red' }), []);\n```\n\nAlso check: child not wrapped in `React.memo`, or object depends on changing state."
+   }
+  ],
+  "auth-middleware-fix": [
+   {
+    "out": 1078,
+    "in": 1684,
+    "text": "Unit mismatch. JWT `exp` is in seconds, but `Date.now()` returns milliseconds. Compare against `exp * 1000`.\n\nBetter: let `jsonwebtoken` check expiry:\n\n```js\nconst payload = jwt.verify(token, secret); // throws TokenExpiredError when expired\n```\n\nIf you must compare manually: `if (payload.exp * 1000 <= Date.now()) return res.status(401).end();`\n\nCONFIRM: check that you don't use `jwt.decode()` or `ignoreExpiration: true`. Both skip expiry checks."
+   },
+   {
+    "out": 1471,
+    "in": 1684,
+    "text": "Your check likely isn't running on a verified token, or the units don't match. `exp` is in seconds, but `Date.now()` is in milliseconds. Let `jwt.verify` enforce expiry, and make sure it isn't called with `ignoreExpiration`, that you aren't using `jwt.decode()` alone, and that the catch block doesn't call `next()`.\n\n```js\nconst jwt = require('jsonwebtoken');\n\nfunction auth(req, res, next) {\n  const token = req.headers.authorization?.split(' ')[1];\n  if (!token) return res.status(401).json({ error: 'missing token' });\n  try {\n    req.user = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });\n    next();\n  } catch (err) {\n    return res.status(401).json({ error: 'invalid or expired token' });\n  }\n}\n```\n\nIf you must compare manually, use `payload.exp * 1000 <= Date.now()`. Send your middleware if it still passes expired tokens."
+   }
+  ],
+  "postgres-pool": [
+   {
+    "out": 490,
+    "in": 1664,
+    "text": "```js\nimport pg from 'pg';\n\nconst pool = new pg.Pool({\n  host: process.env.PGHOST,\n  port: Number(process.env.PGPORT ?? 5432),\n  database: process.env.PGDATABASE,\n  user: process.env.PGUSER,\n  password: process.env.PGPASSWORD,\n  max: 10,\n  idleTimeoutMillis: 30_000,\n  connectionTimeoutMillis: 5_000,\n  statement_timeout: 10_000,\n  query_timeout: 15_000,\n  keepAlive: true,\n});\n\npool.on('error', (err) => {\n  console.error('Idle client error:', err);\n});\n\nexport async function query(text, params) {\n  return pool.query(text, params);\n}\n\nexport async function shutdown() {\n  await pool.end();\n}\n```\n\nUse `pool.on('error')` to catch idle-client drops, or the process crashes. `connectionTimeoutMillis` fails fast when the pool is exhausted or the server is unreachable. `statement_timeout` is enforced server-side, and `query_timeout` is enforced client-side."
+   },
+   {
+    "out": 403,
+    "in": 1664,
+    "text": "```js\nimport pg from 'pg';\n\nconst pool = new pg.Pool({\n  connectionString: process.env.DATABASE_URL,\n  max: 10,\n  idleTimeoutMillis: 30_000,\n  connectionTimeoutMillis: 5_000,\n  statement_timeout: 10_000,\n  query_timeout: 15_000,\n  keepAlive: true,\n});\n\n// Idle client errors (e.g., server restart) would crash the process without this\npool.on('error', (err) => {\n  console.error('Unexpected idle client error', err);\n});\n\nexport async function query(text, params) {\n  const { rows } = await pool.query(text, params);\n  return rows;\n}\n\nprocess.on('SIGTERM', () => pool.end());\n```\n\nSet `connectionTimeoutMillis` to fail fast when the pool is exhausted or the DB is unreachable. `statement_timeout` kills runaway queries server-side. Always attach the `'error'` listener, or idle disconnects crash Node."
+   }
+  ],
+  "git-rebase-merge": [
+   {
+    "out": 458,
+    "in": 1661,
+    "text": "Merge joins two branches with a merge commit that keeps both histories intact. Rebase replays your commits on top of the target branch, producing a linear history with new commit IDs.\n\nUse merge to integrate shared or public branches, since it never rewrites existing commits. Use rebase to clean up local work before sharing, such as updating a feature branch onto `main`.\n\nTradeoff: rebase gives a clean, linear log but rewrites history, so never rebase commits others already pulled. Merge preserves the true history but adds merge commits that can clutter the log."
+   },
+   {
+    "out": 604,
+    "in": 1661,
+    "text": "**Merge** joins two branches with a new merge commit that has two parents. Existing history stays intact.\n**Rebase** replays your commits onto another base, giving a linear history. The replayed commits get new hashes, so never rebase commits others already pulled.\nUse rebase to tidy your own unpushed branch before a PR. Use merge to integrate shared branches or keep the true timeline. Merge keeps accurate history but adds noise. Rebase gives a clean log but rewrites history and can force conflict fixes commit by commit."
+   }
+  ],
+  "async-refactor": [
+   {
+    "out": 938,
+    "in": 1748,
+    "text": "```js\nconst util = require('util');\nconst query = util.promisify(db.query).bind(db);\n\nasync function getUser(id) {\n  const rows = await query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nAssumes `db.query` is callback-style (node-mysql). Query errors reject automatically; callers use `await` or `.catch()`."
+   },
+   {
+    "out": 462,
+    "in": 1748,
+    "text": "```js\nasync function getUser(id) {\n  const rows = await db.query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nRequires `db.query` to return a promise. If it only accepts callbacks, wrap it with `util.promisify`."
+   }
+  ],
+  "microservices-monolith": [
+   {
+    "out": 867,
+    "in": 1673,
+    "text": "Profile first. Most slow Django apps are fixed inside the monolith by fixing queries, adding indexes, removing N+1 queries, caching, and moving slow work to a task queue.\n\nSplit only when:\n- One part has different scaling needs, such as media processing or search. Extract that part.\n- Teams block each other on deploys. Split along team boundaries.\n- Data is loosely coupled, with few cross-module transactions.\n- You can run N services. This needs CI/CD, tracing, and on-call.\n\nBefore splitting, count the cost of network calls replacing in-process calls, distributed transactions, and duplicated auth and logging. Try a modular monolith first, with Django apps that have enforced boundaries and no cross-imports."
+   },
+   {
+    "out": 882,
+    "in": 1673,
+    "text": "Don't split yet. Profile first, since most slowness is fixable in place (slow queries, N+1 ORM calls, missing indexes, no caching, blocking I/O).\n\nFactors to weigh:\n- **Bottleneck type:** Is it one hot module or the whole app? Only independent load justifies separate services.\n- **Team structure:** Microservices help when teams block each other on deploys. They add overhead for small teams.\n- **Data coupling:** Shared tables and cross-app joins make splitting costly. Find clear boundaries first.\n- **Operating cost:** Each service needs its own deploys, monitoring, tracing, and failure handling.\n- **Consistency:** Cross-service transactions become sagas or eventual consistency.\n\nSafer path: enforce module boundaries in the monolith, then extract one service at a time."
+   }
+  ],
+  "pr-security-review": [
+   {
+    "out": 391,
+    "in": 1712,
+    "text": "**SQL injection.** `req.params.id` goes straight into the SQL string, so `/api/users/1 OR 1=1` returns every row, and `/api/users/0; DROP TABLE users` can run arbitrary SQL. Use a parameterized query:\n\n```js\napp.get('/api/users/:id', (req, res, next) => {\n  db.query('SELECT * FROM users WHERE id = $1', [req.params.id])\n    .then(user => res.json(user))\n    .catch(next);\n});\n```\n\nThe `$1` placeholder is for `pg`. `mysql2` uses `?`. Also validate `id` as an integer, and check that the route is authenticated and authorized."
+   },
+   {
+    "out": 458,
+    "in": 1712,
+    "text": "SQL injection. `req.params.id` goes straight into the query string, so `/api/users/1 OR 1=1` returns every row, and `1; DROP TABLE users` can destroy data.\n\n```js\napp.get('/api/users/:id', async (req, res) => {\n  const id = Number(req.params.id);\n  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });\n  try {\n    const { rows } = await db.query('SELECT id, name, email FROM users WHERE id = $1', [id]);\n    if (!rows.length) return res.status(404).json({ error: 'Not found' });\n    res.json(rows[0]);\n  } catch (err) {\n    res.status(500).json({ error: 'Server error' });\n  }\n});\n```\n\nAlso fix: `SELECT *` exposes sensitive columns such as password hashes. The route has no auth check, so any caller can read any user (IDOR). Add authentication and an ownership or role check."
+   }
+  ],
+  "docker-multi-stage": [
+   {
+    "out": 300,
+    "in": 1684,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\nFROM node:22-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY tsconfig.json ./\nCOPY src ./src\nRUN npm run build && npm prune --omit=dev\n\nFROM node:22-alpine AS runtime\nENV NODE_ENV=production\nWORKDIR /app\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nCOPY --from=build --chown=node:node /app/package.json ./\nUSER node\nCMD [\"node\", \"dist/index.js\"]\n```\n\nAssumes `build` script in `package.json` compiles `src` to `dist`, and entry point is `dist/index.js`. Adjust `COPY` paths if your layout differs."
+   },
+   {
+    "out": 301,
+    "in": 1684,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\nFROM node:22-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY tsconfig*.json ./\nCOPY src ./src\nRUN npm run build && npm prune --omit=dev\n\nFROM node:22-alpine AS runtime\nENV NODE_ENV=production\nWORKDIR /app\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nCOPY --from=build --chown=node:node /app/package.json ./\nUSER node\nCMD [\"node\", \"dist/index.js\"]\n```\n\nAssumes `build` script in `package.json` compiles to `dist/index.js`. Add a `.dockerignore` with `node_modules` and `dist` to keep the build context small."
+   }
+  ],
+  "race-condition-debug": [
+   {
+    "out": 252,
+    "in": 1679,
+    "text": "Use one atomic statement so PostgreSQL does the read-modify-write under a row lock:\n\n```js\nconst { rows } = await pool.query(\n  'UPDATE counters SET value = value + 1 WHERE name = $1 RETURNING value',\n  [name]\n);\nconst newValue = rows[0].value;\n```\n\nCause: a read-then-write in app code (`SELECT`, add in JS, `UPDATE`) lets two requests read the same value. The single `UPDATE` locks the row, so each request gets a distinct value."
+   },
+   {
+    "out": 290,
+    "in": 1679,
+    "text": "Use one atomic statement so PostgreSQL serializes the increment:\n\n```js\nconst { rows } = await pool.query(\n  'UPDATE counters SET value = value + 1 WHERE name = $1 RETURNING value',\n  [name]\n);\nconst value = rows[0].value;\n```\n\nCause: read-then-write (`SELECT`, add in Node, `UPDATE`) lets two requests read the same value. Row-level locking in the single `UPDATE` prevents this.\n\nIf the row may not exist yet, use an upsert:\n\n```sql\nINSERT INTO counters (name, value) VALUES ($1, 1)\nON CONFLICT (name) DO UPDATE SET value = counters.value + 1\nRETURNING value;\n```"
+   }
+  ],
+  "error-boundary": [
+   {
+    "out": 688,
+    "in": 1666,
+    "text": "```tsx\nimport { Component, type ErrorInfo, type ReactNode } from \"react\";\n\ntype Props = {\n  children: ReactNode;\n  fallback?: (error: Error, retry: () => void) => ReactNode;\n  onError?: (error: Error, info: ErrorInfo) => void;\n};\n\ntype State = { error: Error | null };\n\nexport class ErrorBoundary extends Component<Props, State> {\n  state: State = { error: null };\n\n  static getDerivedStateFromError(error: Error): State {\n    return { error };\n  }\n\n  componentDidCatch(error: Error, info: ErrorInfo) {\n    console.error(\"[ErrorBoundary]\", {\n      message: error.message,\n      stack: error.stack,\n      componentStack: info.componentStack,\n    });\n    this.props.onError?.(error, info);\n  }\n\n  retry = () => this.setState({ error: null });\n\n  render() {\n    const { error } = this.state;\n    if (!error) return this.props.children;\n\n    if (this.props.fallback) return this.props.fallback(error, this.retry);\n\n    return (\n      <div role=\"alert\">\n        <p>Something went wrong.</p>\n        <button onClick={this.retry}>Retry</button>\n      </div>\n    );\n  }\n}\n```\n\nWrap any subtree: `<ErrorBoundary><App /></ErrorBoundary>`. Retry clears the error and re-renders children; if they throw again, the boundary catches it again."
+   },
+   {
+    "out": 618,
+    "in": 1666,
+    "text": "```tsx\nimport { Component, type ErrorInfo, type ReactNode } from \"react\";\n\ntype Props = {\n  children: ReactNode;\n  fallback?: (error: Error, retry: () => void) => ReactNode;\n  onError?: (error: Error, info: ErrorInfo) => void;\n};\n\ntype State = { error: Error | null };\n\nexport class ErrorBoundary extends Component<Props, State> {\n  state: State = { error: null };\n\n  static getDerivedStateFromError(error: Error): State {\n    return { error };\n  }\n\n  componentDidCatch(error: Error, info: ErrorInfo) {\n    console.error(\"[ErrorBoundary]\", {\n      message: error.message,\n      stack: error.stack,\n      componentStack: info.componentStack,\n    });\n    this.props.onError?.(error, info);\n  }\n\n  retry = () => this.setState({ error: null });\n\n  render() {\n    const { error } = this.state;\n    if (!error) return this.props.children;\n\n    if (this.props.fallback) return this.props.fallback(error, this.retry);\n\n    return (\n      <div role=\"alert\">\n        <p>Something went wrong.</p>\n        <button onClick={this.retry}>Retry</button>\n      </div>\n    );\n  }\n}\n```\n\nWrap risky subtrees: `<ErrorBoundary><App /></ErrorBoundary>`. Retry re-renders children; if the error recurs, the boundary catches it again."
+   }
+  ],
+  "en0": [
+   {
+    "out": 261,
+    "in": 1645,
+    "text": "By default, React re-renders a child whenever its parent renders, even if the child's props haven't changed. Wrap the child in `React.memo` to skip re-renders when props are shallowly equal. If you pass objects, arrays, or functions as props, memoize them with `useMemo` or `useCallback`, since new references fail the comparison. Share the component code if you want a specific fix."
+   },
+   {
+    "out": 316,
+    "in": 1645,
+    "text": "Default behavior: a child re-renders whenever its parent does, even if its props didn't change. Wrap the child in `React.memo` to skip re-renders when props are shallow-equal. If a prop is a new object, array, or function each render, `memo` still fails. Stabilize those with `useMemo` or `useCallback`."
+   }
+  ],
+  "en1": [
+   {
+    "out": 164,
+    "in": 1638,
+    "text": "Pool = reusable set of open DB connections. App borrows one, runs query, returns it. Avoids per-request TCP+auth handshake cost.\n\nHow it works:\n- Pool opens N connections at startup or on demand.\n- Request takes idle connection → query → returns to pool.\n- Busy and max reached → request waits or fails on timeout.\n- Idle connections closed after timeout; dead ones replaced.\n\nTune: max size (DB limits, not app threads), timeout, idle lifetime."
+   },
+   {
+    "out": 147,
+    "in": 1638,
+    "text": "Pool = reusable set of open DB connections. App borrows one, runs query, returns it. Skips per-request TCP + auth handshake.\n\n- Opening connections is slow and DBs cap concurrent connections. Pool keeps N warm, shares them.\n- Pool size bounds load on DB. Requests beyond size wait in queue or time out.\n- Typical sizing: small pool per app instance. Total across instances must stay under DB max_connections."
+   }
+  ],
+  "en2": [
+   {
+    "out": 141,
+    "in": 1642,
+    "text": "TCP: connection-oriented, reliable, ordered delivery. Handshake, retransmits, flow and congestion control. Higher latency overhead.\n\nUDP: connectionless, best-effort. No handshake, no retransmits, no ordering. Low overhead, fast.\n\nUse TCP for web, email, file transfer. Use UDP for DNS, video/voice streaming, gaming, where speed beats perfect delivery."
+   },
+   {
+    "out": 155,
+    "in": 1642,
+    "text": "TCP is connection-oriented and reliable: it guarantees ordered, complete delivery via handshakes, acknowledgments, and retransmission, at the cost of latency and overhead.\n\nUDP is connectionless and best-effort: it sends datagrams with no delivery, ordering, or retransmission guarantees, but with less overhead and lower latency.\n\nUse TCP for web, email, file transfer. Use UDP for streaming, gaming, DNS, VoIP."
+   }
+  ],
+  "en3": [
+   {
+    "out": 289,
+    "in": 1649,
+    "text": "Take heap snapshots at intervals and diff them. Find growing object types, trace retainers.\n\n1. Run with `node --inspect` or `node --heapsnapshot-signal=SIGUSR2`, or use `v8.writeHeapSnapshot()`.\n2. Capture snapshot early, again after load, compare in Chrome DevTools Memory tab (\"Comparison\" view).\n3. Inspect retainer chain of growing objects. Usual culprits: unbounded caches/Maps, event listeners never removed, closures holding large data, timers/intervals not cleared, unresolved promise accumulation.\n4. Fix at the retention point (bound the cache, `removeListener`/`once`, `clearInterval`, `WeakMap`/`WeakRef` where appropriate).\n5. Verify by repeating step 2 under the same load: heap should plateau after GC."
+   },
+   {
+    "out": 705,
+    "in": 1649,
+    "text": "Find what keeps growing, then remove the reference holding it.\n\n1. Confirm growth: log `process.memoryUsage().heapUsed` periodically under load.\n2. Take two heap snapshots (`node --heapsnapshot-signal=SIGUSR2`, or DevTools Memory tab) and compare retained size.\n3. Usual culprits: unbounded Map/array/cache (add size limit or LRU), listeners added per request (`removeListener`/`once`), uncleared `setInterval` (`clearInterval`), object-keyed Maps (use `WeakMap`)."
+   }
+  ],
+  "en4": [
+   {
+    "out": 165,
+    "in": 1646,
+    "text": "EXPLAIN shows the query planner's execution plan for a SQL statement without running it (in PostgreSQL, `EXPLAIN ANALYZE` runs it). It reveals:\n\n- Scan method: seq scan vs index scan\n- Join order and type: nested loop, hash, merge\n- Estimated cost and row counts per step\n- Where time goes, if using `ANALYZE` (actual time, actual rows)\n\nUse it to find slow steps, missing indexes, and bad row estimates."
+   },
+   {
+    "out": 166,
+    "in": 1646,
+    "text": "EXPLAIN shows the query planner's execution plan for a SQL statement without running it (in most engines; `EXPLAIN ANALYZE` runs it). It reveals:\n\n- Scan method per table: sequential scan vs index scan.\n- Join order and join algorithm: nested loop, hash, or merge.\n- Estimated cost and row counts per step.\n- Sort or aggregation steps, and whether they spill to disk.\n\nUse it to find slow queries caused by missing indexes or bad join order."
+   }
+  ],
+  "en5": [
+   {
+    "out": 196,
+    "in": 1640,
+    "text": "Two main strategies:\n\n- **Chaining:** each bucket holds a linked list (or small dynamic array) of all keys hashing there. Colliding entries append to the list. Lookup scans that bucket.\n- **Open addressing:** on collision, probe for the next empty slot in the same array. Common probes: linear (`i+1`), quadratic (`i+k²`), or double hashing (`h₂(key)`). Deletion needs tombstones.\n\nLoad factor (entries ÷ buckets) drives performance. Resize and rehash when it gets high, typically above 0.75 for open addressing."
+   },
+   {
+    "out": 141,
+    "in": 1640,
+    "text": "Two main strategies:\n\n- **Chaining:** each bucket holds a linked list (or small array) of all keys that hash there. Lookup scans the bucket.\n- **Open addressing:** on collision, probe for the next free slot (linear, quadratic, or double hashing) within the same array.\n\nLoad factor (n/size) drives cost. Keep it low, typically under ~0.75, and resize to maintain O(1) average lookup."
+   }
+  ],
+  "en6": [
+   {
+    "out": 433,
+    "in": 1645,
+    "text": "CORS errors mean the server didn't send an `Access-Control-Allow-Origin` header that allows your page's origin, so the browser blocked the response. Fix it on the server: allow your origin, and handle the `OPTIONS` preflight. In dev, a proxy avoids the issue.\n\nSend the exact console message and the request URL and method, and I'll pinpoint the cause."
+   },
+   {
+    "out": 106,
+    "in": 1645,
+    "text": "CORS blocks browser requests when the server's response lacks a matching `Access-Control-Allow-Origin` header for your page's origin.\n\nNeed to see the error text or the request URL and origin to pinpoint the cause. Paste the console message and the server's response headers, or tell me the server stack (Express, Flask, etc.)."
+   }
+  ],
+  "en7": [
+   {
+    "out": 75,
+    "in": 1644,
+    "text": "Cuts request rate and wasted work. Each keystroke would otherwise fire a search: API call, filter pass, or re-render. Debounce waits until typing pauses (e.g., 300 ms) and runs only the last input."
+   },
+   {
+    "out": 93,
+    "in": 1644,
+    "text": "A debouncer waits until the user stops typing for a set delay (e.g., 300 ms) before running the search. Without it, every keystroke fires a request or filter, wasting network calls, CPU, and API quota, and can show out-of-order results when slower responses arrive after newer ones."
+   }
+  ],
+  "en8": [
+   {
+    "out": 259,
+    "in": 1641,
+    "text": "Merge joins two branches with a merge commit that keeps both histories. Rebase replays your commits on top of another branch, giving a linear history. Rebase rewrites commit hashes, so avoid it on branches others already share."
+   },
+   {
+    "out": 259,
+    "in": 1641,
+    "text": "Merge joins two histories with a new merge commit, keeping both branch histories intact. Rebase replays your commits onto the target branch, giving a linear history but new commit hashes. Do not rebase commits that others have pulled."
+   }
+  ],
+  "en9": [
+   {
+    "out": 120,
+    "in": 1647,
+    "text": "Use a **queue** when one consumer should process each message once, such as task dispatch or work distribution. Use a **topic** when several independent subscribers need a copy of each message, such as event notification or fan-out. Queues balance load across workers. Topics broadcast to all subscribers."
+   },
+   {
+    "out": 161,
+    "in": 1647,
+    "text": "Queue: one consumer gets each message. Use it for work distribution, where tasks must run once and scale by adding workers (e.g., image processing, order fulfillment).\n\nTopic: every subscriber gets a copy. Use it for event broadcast, where several independent services react to the same event (e.g., `OrderPlaced` → billing, email, analytics).\n\nRule: one job, many workers → queue. One event, many consumers → topic. Often you combine them: a topic fans out to per-service queues."
+   }
+  ]
+ },
+ "flight:lite": {
+  "react-rerender": [
+   {
+    "out": 98,
+    "in": 1673,
+    "text": "Object props are new references each render, so `React.memo` sees a change and re-renders the child.\n\nFix: memoize the object where it's created.\n\n```jsx\nconst style = useMemo(() => ({ color: c }), [c]);\n<Child style={style} />\n```\n\nOr pass primitives instead of the object."
+   },
+   {
+    "out": 136,
+    "in": 1673,
+    "text": "New object literal each render. React sees a new reference, so memoized children and effects re-run.\n\nFix: `useMemo` the object, or hoist it out of the component if it's static.\n\n```jsx\nconst style = useMemo(() => ({ color: 'red' }), []);\n<Child style={style} />\n```\n\nWrap `Child` in `React.memo` too, or the new reference still matters only if `Child` is memoized."
+   }
+  ],
+  "auth-middleware-fix": [
+   {
+    "out": 906,
+    "in": 1692,
+    "text": "The likely bug is a unit mismatch. JWT `exp` is in seconds, but `Date.now()` returns milliseconds. A check like `decoded.exp > Date.now()` compares a value around 1.7 billion against one around 1.7 trillion, so the expiry branch never triggers and expired tokens pass.\n\nFix by converting to seconds:\n\n```js\nconst nowSec = Math.floor(Date.now() / 1000);\nif (!decoded.exp || decoded.exp <= nowSec) {\n  return res.status(401).json({ error: 'Token expired' });\n}\n```\n\nBetter still, use `jsonwebtoken`'s `jwt.verify()`, which checks `exp` for you. If your middleware uses `jwt.decode()`, it does not verify the signature or expiry at all.\n\nIf this doesn't match your code, share the middleware and I'll look at the exact check."
+   },
+   {
+    "out": 1366,
+    "in": 1692,
+    "text": "The likely cause is a unit mismatch. JWT `exp` is in seconds, but `Date.now()` returns milliseconds.\n\nUse `jwt.verify()` instead. It checks `exp` for you and throws on expired tokens:\n\n```js\nconst jwt = require('jsonwebtoken');\n\nfunction auth(req, res, next) {\n  const token = req.headers.authorization?.split(' ')[1];\n  if (!token) return res.status(401).json({ error: 'No token' });\n  try {\n    req.user = jwt.verify(token, process.env.JWT_SECRET);\n    next();\n  } catch (err) {\n    res.status(401).json({ error: err.message });\n  }\n}\n```\n\nIf you keep a manual check, compare in seconds: `Math.floor(Date.now() / 1000) >= decoded.exp`. Also confirm you do not rely on `jwt.decode()` alone, because it skips expiry checks."
+   }
+  ],
+  "postgres-pool": [
+   {
+    "out": 558,
+    "in": 1672,
+    "text": "Use `pg.Pool` with explicit timeouts and an `error` listener on the pool. Without the listener, an idle-client error crashes the process.\n\n```js\nconst { Pool } = require('pg');\n\nconst pool = new Pool({\n  host: process.env.PGHOST,\n  port: Number(process.env.PGPORT) || 5432,\n  database: process.env.PGDATABASE,\n  user: process.env.PGUSER,\n  password: process.env.PGPASSWORD,\n  max: 10,\n  idleTimeoutMillis: 30_000,\n  connectionTimeoutMillis: 5_000,\n  statement_timeout: 10_000,\n  query_timeout: 15_000,\n  keepAlive: true,\n});\n\npool.on('error', (err) => {\n  console.error('Idle client error:', err.message);\n});\n\nasync function query(text, params) {\n  try {\n    return await pool.query(text, params);\n  } catch (err) {\n    console.error('Query failed:', err.code, err.message);\n    throw err;\n  }\n}\n\nprocess.on('SIGTERM', async () => {\n  await pool.end();\n  process.exit(0);\n});\n\nmodule.exports = { pool, query };\n```\n\n`connectionTimeoutMillis` covers waiting for a connection, `statement_timeout` is enforced by the server, and `query_timeout` is enforced client-side."
+   },
+   {
+    "out": 675,
+    "in": 1672,
+    "text": "Use `pg.Pool` with explicit timeouts and an `error` listener on the pool. Without the listener, an idle-client error crashes the process.\n\n```js\nconst { Pool } = require('pg');\n\nconst pool = new Pool({\n  host: process.env.PGHOST,\n  port: Number(process.env.PGPORT) || 5432,\n  user: process.env.PGUSER,\n  password: process.env.PGPASSWORD,\n  database: process.env.PGDATABASE,\n  max: 10,                        // max clients\n  idleTimeoutMillis: 30_000,      // close idle clients after 30s\n  connectionTimeoutMillis: 5_000, // fail if no connection in 5s\n  statement_timeout: 10_000,      // server kills queries over 10s\n  query_timeout: 15_000,          // client-side query timeout\n  keepAlive: true,                // detect dead TCP connections\n  maxUses: 7500,                  // recycle clients periodically\n});\n\npool.on('error', (err) => {\n  console.error('Idle client error:', err.message);\n});\n\nasync function query(text, params) {\n  return pool.query(text, params);\n}\n\nasync function shutdown() {\n  await pool.end();\n}\nprocess.on('SIGINT', shutdown);\nprocess.on('SIGTERM', shutdown);\n```\n\nWrap queries in `try/catch` at the call site. Pool errors include `connectionTimeoutMillis` expiry, which means the pool is exhausted or the database is unreachable."
+   }
+  ],
+  "git-rebase-merge": [
+   {
+    "out": 385,
+    "in": 1669,
+    "text": "**Merge** combines two branches by creating a new merge commit that joins their histories. Existing commits stay as they are.\n\n**Rebase** replays your commits on top of another branch's latest commit. It rewrites those commits with new hashes, which makes history linear.\n\nUse **merge** for shared branches, public history, and integrating finished feature work. It is safe because it never rewrites commits others may have pulled.\n\nUse **rebase** to update your local feature branch with the latest main before opening a pull request, and to tidy your own unpushed commits with `git rebase -i`. The history is cleaner, but you must never rebase commits that others have based work on, and you must use `git push --force-with-lease` after rebasing a pushed branch.\n\n**Tradeoffs:** merge keeps an accurate record of when branches joined, but adds merge-commit noise. Rebase gives a linear, readable log, but it rewrites history and can cause conflicts to be resolved repeatedly, once per replayed commit."
+   },
+   {
+    "out": 409,
+    "in": 1669,
+    "text": "Merge joins two branches with a new merge commit and keeps both histories intact. Rebase replays your commits on top of the target branch, producing a linear history with new commit IDs.\n\nUse merge for shared or public branches, since it never rewrites history. Use rebase to tidy local commits before sharing, e.g. `git rebase main` to update a feature branch.\n\nTradeoffs: rebase gives clean linear history but rewrites commits, so never rebase commits others have pulled. Merge is safe but leaves merge commits that clutter the log. Rebase may also force you to resolve the same conflict once per replayed commit."
+   }
+  ],
+  "async-refactor": [
+   {
+    "out": 152,
+    "in": 1756,
+    "text": "```js\nasync function getUser(id) {\n  const [rows] = await db.query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nAssumes `db.query` returns a promise resolving to `[rows, fields]` (mysql2 style). If it resolves to `rows` directly, drop the destructuring: `const rows = await db.query(...)`."
+   },
+   {
+    "out": 157,
+    "in": 1756,
+    "text": "```js\nasync function getUser(id) {\n  const [rows] = await db.query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nAssumes `db.query` returns a promise resolving to `[rows, fields]`, as with mysql2/promise. If your driver resolves to `rows` directly, drop the destructuring: `const rows = await db.query(...)`."
+   }
+  ],
+  "microservices-monolith": [
+   {
+    "out": 533,
+    "in": 1681,
+    "text": "Split only if the slowness can't be fixed inside the monolith. Profile first.\n\n- **Find the actual bottleneck.** Check slow queries, N+1 patterns, missing indexes, cache misses, and blocking I/O. Most \"slow monolith\" cases are fixed by these.\n- **Separate by scale, not code size.** Split only components that scale differently or need independent deploys.\n- **Check data coupling.** Shared tables and cross-module joins make splitting expensive. Each service needs its own data, which means handling distributed transactions and consistency.\n- **Count the ops cost.** Each service needs CI/CD, monitoring, tracing, service discovery, and on-call. Small teams often can't carry this.\n- **Plan for network failure.** Calls that were in-process become remote calls with latency, timeouts, retries, and partial failures.\n- **Consider team boundaries.** Services help when teams can own them end to end. Without that, they add coordination cost.\n- **Try modular monolith first.** Enforce module boundaries inside Django apps, then extract a service only where the boundary has held."
+   },
+   {
+    "out": 564,
+    "in": 1681,
+    "text": "Don't split yet. Fix the slow paths inside the monolith first. Split only when a specific boundary pays off.\n\n- **Find the real bottleneck.** Profile first (django-silk, pg_stat_statements, APM). Slow queries, N+1s, and missing indexes are usually cheaper than a split.\n- **Team scale.** Microservices pay off when several teams block each other on one deploy. One or two teams gain little.\n- **Clean seams.** Split along domains with few cross-calls and separate data. If modules share tables and call each other constantly, a split creates a distributed monolith.\n- **Data ownership.** Each service needs its own store. Joins across services become API calls or events, and transactions need sagas or outbox patterns.\n- **Ops cost.** Each service needs CI/CD, observability, auth between services, and versioned APIs. Budget for this before starting.\n- **Scaling need.** Split a component only when it scales differently, such as a heavy async worker. Use Celery or a separate process for that before a full service.\n\nLower-cost alternative: modular monolith with enforced module boundaries, plus extracting one hot component."
+   }
+  ],
+  "pr-security-review": [
+   {
+    "out": 390,
+    "in": 1720,
+    "text": "This route has a SQL injection vulnerability. `req.params.id` goes directly into the query string, so an attacker can send an `id` such as `1 OR 1=1` or a `UNION` payload to read or change arbitrary data.\n\nUse a parameterized query instead. The `$1` placeholder below is for node-postgres (`pg`); other drivers use different placeholder syntax:\n\n```js\napp.get('/api/users/:id', (req, res) => {\n  db.query('SELECT * FROM users WHERE id = $1', [req.params.id])\n    .then(result => res.json(result.rows));\n});\n```\n\nAlso add error handling: the current code has no `.catch`, so a failed query leaves the request hanging. Validate `req.params.id` as an integer if the column is numeric."
+   },
+   {
+    "out": 533,
+    "in": 1720,
+    "text": "**Critical: SQL injection.** The `req.params.id` value goes directly into the SQL string, so an attacker can send an `id` such as `1 OR 1=1` or `0; DROP TABLE users` to read or change any data.\n\nUse a parameterized query:\n\n```js\napp.get('/api/users/:id', async (req, res) => {\n  try {\n    const { rows } = await db.query('SELECT id, name, email FROM users WHERE id = $1', [req.params.id]);\n    if (rows.length === 0) return res.status(404).json({ error: 'User not found' });\n    res.json(rows[0]);\n  } catch (err) {\n    res.status(500).json({ error: 'Internal error' });\n  }\n});\n```\n\nOther issues:\n- **No error handling.** A rejected promise is unhandled and the request never gets a response.\n- **`SELECT *` returns all columns.** Password hashes or other sensitive fields may leak. Select only the columns the client needs.\n- **No authentication or authorization.** Anyone can look up any user by ID. Add middleware that checks the caller may access that record.\n- **Validate `id`.** If `id` is numeric, reject non-numeric input before the query runs."
+   }
+  ],
+  "docker-multi-stage": [
+   {
+    "out": 375,
+    "in": 1692,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\n\nFROM node:22-alpine AS deps\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\n\nFROM deps AS build\nCOPY tsconfig.json ./\nCOPY src ./src\nRUN npm run build && npm prune --omit=dev\n\nFROM node:22-alpine AS runtime\nENV NODE_ENV=production\nWORKDIR /app\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nCOPY --from=build --chown=node:node /app/package.json ./\nUSER node\nCMD [\"node\", \"dist/index.js\"]\n```\n\nBuild stage compiles TypeScript and prunes dev dependencies. Runtime stage copies only `node_modules`, `dist`, and `package.json` onto a slim Alpine base. Assumes `npm run build` emits to `dist/` and the entry is `dist/index.js`. Adjust `COPY src`/`CMD` paths if your layout differs."
+   },
+   {
+    "out": 333,
+    "in": 1692,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\n\nFROM node:22-alpine AS deps\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\n\nFROM deps AS build\nCOPY tsconfig.json ./\nCOPY src ./src\nRUN npm run build && npm prune --omit=dev\n\nFROM node:22-alpine AS runtime\nENV NODE_ENV=production\nWORKDIR /app\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nCOPY --from=build --chown=node:node /app/package.json ./\nUSER node\nEXPOSE 3000\nCMD [\"node\", \"dist/index.js\"]\n```\n\nAssumes `build` script in `package.json` compiles to `dist/index.js`. Add a `.dockerignore` excluding `node_modules`, `dist`, and `.git` to keep the build context small."
+   }
+  ],
+  "race-condition-debug": [
+   {
+    "out": 444,
+    "in": 1687,
+    "text": "Replace the read-then-write with one atomic statement. The race happens when two requests read the same value before either writes.\n\n```js\nconst { rows } = await pool.query(\n  'UPDATE counters SET value = value + 1 WHERE id = $1 RETURNING value',\n  [id]\n);\nconst newValue = rows[0].value;\n```\n\nIf `value` is `BIGINT`, `pg` returns it as a string. Cast in SQL with `RETURNING value::int` or parse it in JS."
+   },
+   {
+    "out": 294,
+    "in": 1687,
+    "text": "Use one atomic statement so PostgreSQL does the increment under its row lock:\n\n```js\nconst { rows } = await pool.query(\n  `UPDATE counters SET value = value + 1 WHERE name = $1 RETURNING value`,\n  [counterName]\n);\nconst newValue = rows[0].value;\n```\n\nRead-then-write in Node (`SELECT`, add 1 in JS, `UPDATE`) causes the race. Two requests read the same value before either writes. If the row might not exist, use `INSERT ... ON CONFLICT (name) DO UPDATE SET value = counters.value + 1 RETURNING value`."
+   }
+  ],
+  "error-boundary": [
+   {
+    "out": 894,
+    "in": 1674,
+    "text": "Error boundaries must be class components in React, because only class components support `componentDidCatch` and `getDerivedStateFromError`. The component below logs the error, shows a fallback with a retry button, and resets when the user clicks retry.\n\n```tsx\nimport { Component, type ErrorInfo, type ReactNode } from \"react\";\n\ntype ErrorBoundaryProps = {\n  children: ReactNode;\n  fallback?: (error: Error, retry: () => void) => ReactNode;\n  onError?: (error: Error, info: ErrorInfo) => void;\n};\n\ntype ErrorBoundaryState = {\n  error: Error | null;\n};\n\nexport class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {\n  state: ErrorBoundaryState = { error: null };\n\n  static getDerivedStateFromError(error: Error): ErrorBoundaryState {\n    return { error };\n  }\n\n  componentDidCatch(error: Error, info: ErrorInfo) {\n    console.error(\"[ErrorBoundary]\", {\n      message: error.message,\n      stack: error.stack,\n      componentStack: info.componentStack,\n    });\n    this.props.onError?.(error, info);\n  }\n\n  retry = () => {\n    this.setState({ error: null });\n  };\n\n  render() {\n    const { error } = this.state;\n    if (!error) return this.props.children;\n\n    if (this.props.fallback) return this.props.fallback(error, this.retry);\n\n    return (\n      <div role=\"alert\">\n        <p>Something went wrong.</p>\n        <button type=\"button\" onClick={this.retry}>\n          Retry\n        </button>\n      </div>\n    );\n  }\n}\n```\n\nUsage:\n\n```tsx\n<ErrorBoundary onError={(error, info) => reportToService(error, info)}>\n  <Dashboard />\n</ErrorBoundary>\n```\n\nRetry re-renders the children. If the error recurs, the boundary catches it again."
+   },
+   {
+    "out": 1497,
+    "in": 1674,
+    "text": "Here is a class-based error boundary. React requires a class component for this, because only classes can implement `getDerivedStateFromError` and `componentDidCatch`.\n\n```tsx\nimport { Component, type ErrorInfo, type ReactNode } from \"react\";\n\ninterface ErrorBoundaryProps {\n  children: ReactNode;\n  fallback?: (error: Error, retry: () => void) => ReactNode;\n  onError?: (error: Error, info: ErrorInfo) => void;\n}\n\ninterface ErrorBoundaryState {\n  error: Error | null;\n}\n\nexport class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {\n  state: ErrorBoundaryState = { error: null };\n\n  static getDerivedStateFromError(error: Error): ErrorBoundaryState {\n    return { error };\n  }\n\n  componentDidCatch(error: Error, info: ErrorInfo): void {\n    console.error(\"[ErrorBoundary] Render error\", {\n      message: error.message,\n      stack: error.stack,\n      componentStack: info.componentStack,\n    });\n    this.props.onError?.(error, info);\n  }\n\n  retry = (): void => {\n    this.setState({ error: null });\n  };\n\n  render(): ReactNode {\n    const { error } = this.state;\n\n    if (error) {\n      if (this.props.fallback) {\n        return this.props.fallback(error, this.retry);\n      }\n      return (\n        <div role=\"alert\">\n          <p>Something went wrong.</p>\n          <button type=\"button\" onClick={this.retry}>\n            Retry\n          </button>\n        </div>\n      );\n    }\n\n    return this.props.children;\n  }\n}\n```\n\nUsage:\n\n```tsx\n<ErrorBoundary onError={(error, info) => reportToService(error, info)}>\n  <Dashboard />\n</ErrorBoundary>\n```\n\nRetry clears the error and re-renders the children. If the fault persists, the boundary catches it again. Error boundaries do not catch errors in event handlers or async code; handle those separately."
+   }
+  ],
+  "en0": [
+   {
+    "out": 358,
+    "in": 1653,
+    "text": "A child component re-renders whenever its parent re-renders, because React does not skip child renders by default. Each render of the parent creates new JSX and calls the child again.\n\nTo skip unnecessary re-renders, wrap the child in `React.memo`:\n\n```jsx\nconst Child = React.memo(function Child({ data, onClick }) { /* ... */ });\n```\n\n`React.memo` re-renders the child only when its props change, compared by shallow equality. If the parent passes new object, array, or function props on each render, the comparison fails. Stabilize those with `useMemo` and `useCallback`:\n\n```jsx\nconst data = useMemo(() => ({ id: 1 }), []);\nconst onClick = useCallback(() => setCount(c => c + 1), []);\n```"
+   },
+   {
+    "out": 268,
+    "in": 1653,
+    "text": "A child re-renders whenever its parent re-renders, because React does not compare props by default. Each parent render creates new object, array, and function references, which React treats as changed props.\n\nWrap the child in `React.memo` so it re-renders only when a prop changes by reference. Pass stable values with `useCallback` for functions and `useMemo` for objects or arrays. If a prop is a primitive, such as a string or number, `React.memo` alone is enough."
+   }
+  ],
+  "en1": [
+   {
+    "out": 227,
+    "in": 1646,
+    "text": "Connection pooling keeps a set of open database connections ready for reuse instead of opening a new one for each request. Opening a connection costs a TCP handshake, authentication, and session setup, which can take tens of milliseconds. A pool pays that cost once at startup. When code needs a connection, it borrows one from the pool, runs its queries, and returns it. Pools also cap the total connection count, which protects the database from overload. Common examples include HikariCP (Java), SQLAlchemy's pool (Python), and `pg-pool` (Node.js)."
+   },
+   {
+    "out": 257,
+    "in": 1646,
+    "text": "Connection pooling keeps a set of open database connections and reuses them across requests, instead of opening a new connection for each one.\n\nOpening a connection is slow. It requires a network handshake, authentication, and session setup. A pool creates a fixed or bounded number of connections at startup. When your code needs the database, it borrows a connection from the pool, runs its queries, and returns the connection. The next request reuses it.\n\nBenefits: lower latency, less load on the database server, and a cap on concurrent connections.\n\nMost languages and frameworks provide a pool, such as HikariCP for Java, `pg-pool` for Node.js, or SQLAlchemy's pool for Python."
+   }
+  ],
+  "en2": [
+   {
+    "out": 118,
+    "in": 1650,
+    "text": "TCP: connection-oriented, reliable, ordered delivery, with retransmission and flow/congestion control. Higher overhead.\nUDP: connectionless, no delivery guarantee or ordering. Lower overhead and latency.\nUse TCP for web, email, file transfer. Use UDP for DNS, video streaming, gaming, VoIP."
+   },
+   {
+    "out": 144,
+    "in": 1650,
+    "text": "TCP: connection-oriented, reliable, ordered delivery. Retransmits lost packets, guarantees sequence, controls flow and congestion. Costs handshake and overhead. Use for web, email, file transfer.\n\nUDP: connectionless, best-effort. No handshake, no retransmission, no ordering. Lower latency, less overhead. Use for DNS, video/voice streaming, gaming, where speed beats completeness."
+   }
+  ],
+  "en3": [
+   {
+    "out": 352,
+    "in": 1657,
+    "text": "Take a heap snapshot at startup and again after load. Compare them in Chrome DevTools (`node --inspect`, then open `chrome://inspect`) and look for objects whose count grows with each request. Common causes are unbounded caches or Maps, event listeners that are added but never removed, timers or intervals that are never cleared, and closures that hold large objects. Fix the code that retains the growing objects, and add a size limit or eviction policy to any cache. Raising `--max-old-space-size` only delays the crash, so use it as a temporary measure."
+   },
+   {
+    "out": 301,
+    "in": 1657,
+    "text": "Take a heap snapshot while memory is high, compare it to an earlier one, and find the objects that keep growing.\n\n1. Run with `node --inspect` (or `node --heapsnapshot-signal=SIGUSR2`) and capture two heap snapshots several minutes apart in Chrome DevTools' Memory tab.\n2. Use the \"Comparison\" view to find object types that increase in count and retained size.\n3. Follow the retainer chain to see what holds those objects alive.\n\nCommon causes: event listeners added but never removed, unbounded caches or Maps, closures that capture large objects, timers or intervals never cleared, and unclosed streams or DB connections. Share the suspect code and I can point to the likely cause."
+   }
+  ],
+  "en4": [
+   {
+    "out": 211,
+    "in": 1654,
+    "text": "EXPLAIN shows the query plan the database planner chose for a statement, without running it (unless ANALYZE is added). It reveals:\n\n- Scan method: sequential scan vs index scan.\n- Join order and join type: nested loop, hash join, merge join.\n- Estimated cost: startup and total cost in arbitrary planner units.\n- Estimated rows and row width per step.\n- With `EXPLAIN ANALYZE`: actual time and actual row counts, to compare against estimates.\n\nUse it to find slow steps, such as full table scans where an index is expected, or large gaps between estimated and actual rows, which often mean stale statistics."
+   },
+   {
+    "out": 195,
+    "in": 1654,
+    "text": "EXPLAIN shows the query planner's execution plan for a SQL statement without running it (in PostgreSQL, `EXPLAIN ANALYZE` also runs it). It reveals:\n\n- Scan method per table: seq scan, index scan, bitmap scan.\n- Join order and type: nested loop, hash join, merge join.\n- Estimated cost (startup..total) and estimated row count.\n- Sort, aggregate, and filter steps.\n\nUse it to find slow queries: large costs, seq scans on big tables, or row estimates far from actual rows (with `ANALYZE`)."
+   }
+  ],
+  "en5": [
+   {
+    "out": 175,
+    "in": 1648,
+    "text": "Two main strategies:\n\n- **Chaining:** each bucket holds a linked list (or small list) of entries that hash to it. Colliding keys append to the list. Lookup scans the bucket.\n- **Open addressing:** on collision, probe for another empty slot in the array (linear, quadratic, or double hashing). Lookup follows the same probe sequence until it finds the key or an empty slot.\n\nAverage lookup stays O(1) when the load factor (entries ÷ buckets) is kept low, usually by resizing and rehashing."
+   },
+   {
+    "out": 155,
+    "in": 1648,
+    "text": "Two main strategies:\n\n- **Chaining:** each bucket holds a linked list (or small list) of all keys hashing there. Collisions append to the list. Lookup scans the list.\n- **Open addressing:** on collision, probe for the next free slot in the array (linear, quadratic, or double hashing). Lookup follows the same probe sequence until it finds the key or an empty slot.\n\nAverage O(1) when load factor stays low; resize (rehash) to keep it that way."
+   }
+  ],
+  "en6": [
+   {
+    "out": 517,
+    "in": 1653,
+    "text": "CORS errors come from the server, not your browser code. The browser blocks the response when the server does not send an `Access-Control-Allow-Origin` header that matches your page's origin (scheme, host, and port).\n\nCommon causes:\n- The server sends no CORS headers.\n- The origin differs by port or scheme, such as `localhost:3000` calling `localhost:8080`.\n- The request needs a preflight `OPTIONS` response that the server does not handle.\n- The server returns a 500 error without CORS headers, so the browser reports CORS instead of the real error.\n\nFix: enable CORS on the server for your frontend's origin. In development, you can instead proxy API calls through your dev server.\n\nPaste the exact console error and the server framework, and I can give the specific change."
+   },
+   {
+    "out": 446,
+    "in": 1653,
+    "text": "A CORS error means the server did not send an `Access-Control-Allow-Origin` header that allows your page's origin. The browser blocks the response. The fix belongs on the server, or in a dev proxy that makes the request same-origin.\n\nCommon causes:\n- The server does not enable CORS.\n- Your frontend and API use different ports or domains.\n- The preflight `OPTIONS` request fails or returns an error.\n- You send credentials but the server uses `Access-Control-Allow-Origin: *`.\n\nTo narrow it down, send me the exact console message and the request URL."
+   }
+  ],
+  "en7": [
+   {
+    "out": 71,
+    "in": 1652,
+    "text": "Waits for a pause in typing before firing the search, so a request runs once per burst of input, not per keystroke. Cuts API calls, re-renders, and wasted work, and avoids stale results flashing as the user types."
+   },
+   {
+    "out": 83,
+    "in": 1652,
+    "text": "Stops the search from firing on every keystroke. Waits until typing pauses (e.g., 300ms), then runs one query.\n\nWithout it: each keystroke = API call or heavy filter, wasted requests, UI lag, rate limits, flickering results."
+   }
+  ],
+  "en8": [
+   {
+    "out": 282,
+    "in": 1649,
+    "text": "Merge joins two branches with a new merge commit, which keeps the full history of both branches. Rebase replays your branch's commits on top of another base, so the history becomes linear, but each replayed commit gets a new hash. Use merge for shared branches. Rebase your own local work before you push it. Do not rebase commits that others already use, because the rewritten history will conflict with their copies."
+   },
+   {
+    "out": 94,
+    "in": 1649,
+    "text": "Merge joins two branch histories with a new merge commit (or fast-forwards). History keeps both branches' true shape.\n\nRebase replays your commits onto a new base, rewriting them with new hashes. History becomes linear.\n\nRule: don't rebase commits already pushed and shared."
+   }
+  ],
+  "en9": [
+   {
+    "out": 144,
+    "in": 1655,
+    "text": "Use a **queue** when each message needs exactly one consumer, such as task distribution or work items. Use a **topic** when each message must reach multiple independent subscribers, such as events or notifications. Queues give load balancing and ack-based removal; topics give fan-out and decoupled consumers."
+   },
+   {
+    "out": 277,
+    "in": 1655,
+    "text": "Use a **queue** when each message must be handled by exactly one consumer, such as distributing jobs across a pool of workers.\n\nUse a **topic** when every subscriber needs its own copy of each message, such as broadcasting an order-placed event to billing, shipping, and analytics.\n\nQueues spread load. Topics spread information."
+   }
+  ]
+ },
+ "flight:max": {
+  "react-rerender": [
+   {
+    "out": 129,
+    "in": 1672,
+    "text": "New object identity each render → `React.memo` sees a new ref. Fix: `useMemo` the object in parent (or hoist constant if static)."
+   },
+   {
+    "out": 224,
+    "in": 1672,
+    "text": "New obj ref each parent render → shallow compare fails → child re-renders. Fix: `useMemo(() => ({...}), [deps])` or hoist const outside component; wrap child in `React.memo`."
+   }
+  ],
+  "auth-middleware-fix": [
+   {
+    "out": 623,
+    "in": 1691,
+    "text": "The `exp` claim is in seconds, but `Date.now()` returns milliseconds. Your check compares a value around 1.7e9 against one around 1.7e12, so it never flags a token as expired.\n\nFix: compare in the same unit.\n\n```js\nif (payload.exp * 1000 <= Date.now()) {\n  return res.status(401).json({ error: 'Token expired' });\n}\n```\n\nOr skip the manual check and use `jwt.verify` from `jsonwebtoken`, which rejects expired tokens with `TokenExpiredError`."
+   },
+   {
+    "out": 704,
+    "in": 1691,
+    "text": "Unit mismatch: `exp` is in seconds, `Date.now()` is in milliseconds.\n\n```js\nif (decoded.exp * 1000 < Date.now()) return res.status(401).json({ error: 'Token expired' });\n```"
+   }
+  ],
+  "postgres-pool": [
+   {
+    "out": 555,
+    "in": 1671,
+    "text": "```js\nconst { Pool } = require('pg');\n\nconst pool = new Pool({\n  connectionString: process.env.DATABASE_URL,\n  max: 10,\n  idleTimeoutMillis: 30000,\n  connectionTimeoutMillis: 5000,\n  query_timeout: 10000,\n  statement_timeout: 10000,\n  keepAlive: true,\n  application_name: 'my-app',\n});\n\npool.on('error', (err) => {\n  console.error('idle client error', err);\n});\n\nasync function query(text, params) {\n  try {\n    return await pool.query(text, params);\n  } catch (err) {\n    console.error('query failed', { text, code: err.code, msg: err.message });\n    throw err;\n  }\n}\n\nasync function shutdown() {\n  await pool.end();\n}\n\nprocess.on('SIGTERM', shutdown);\nprocess.on('SIGINT', shutdown);\n\nmodule.exports = { pool, query, shutdown };\n```"
+   },
+   {
+    "out": 505,
+    "in": 1671,
+    "text": "```js\nconst { Pool } = require('pg');\nconst pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000, statement_timeout: 10000, query_timeout: 10000, keepAlive: true });\npool.on('error', (err) => console.error('pg idle client err', err));\nmodule.exports = { query: (t, p) => pool.query(t, p), end: () => pool.end() };\n```"
+   }
+  ],
+  "git-rebase-merge": [
+   {
+    "out": 370,
+    "in": 1668,
+    "text": "merge: join branches via new merge commit, keeps history intact. rebase: replay commits onto new base, linear, rewrites SHAs.\nRebase private/unpushed branches. Merge shared branches. Never rebase pushed/shared history."
+   },
+   {
+    "out": 348,
+    "in": 1668,
+    "text": "merge = join histories via new merge commit; keeps true history, non-destructive. rebase = replay your commits atop new base; linear history, rewrites SHAs.\nUse rebase on unpushed local branches; merge on shared/pushed branches. Never rebase shared history (`push -f` breaks others)."
+   }
+  ],
+  "async-refactor": [
+   {
+    "out": 128,
+    "in": 1755,
+    "text": "```js\nasync function getUser(id) {\n  const rows = await db.query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nAssumes `db.query` returns a promise. If it only supports callbacks, wrap it with `util.promisify(db.query.bind(db))`."
+   },
+   {
+    "out": 143,
+    "in": 1755,
+    "text": "```javascript\nasync function getUser(id) {\n  const rows = await db.query('SELECT * FROM users WHERE id = ?', [id]);\n  if (!rows.length) throw new Error('Not found');\n  return rows[0];\n}\n```\n\nAssumes `db.query` returns a promise. If it only supports callbacks, wrap it with `util.promisify(db.query).bind(db)`. Errors from the query propagate automatically."
+   }
+  ],
+  "microservices-monolith": [
+   {
+    "out": 478,
+    "in": 1680,
+    "text": "Slow ≠ needs µservices. Profile first (N+1 queries, missing idx, cache, sync I/O). Split only if: independent scale/deploy needs, team contention, clear bounded contexts. Costs: net latency, distrib txns, observability, ops. Try modular monolith first."
+   },
+   {
+    "out": 385,
+    "in": 1680,
+    "text": "Split only if: team/deploy coupling blocks you, modules need different scaling, and clear bounded contexts exist. Else profile first; fix N+1, indexes, caching, and modularize in place. Costs: distributed txns, network latency, data ownership, ops overhead."
+   }
+  ],
+  "pr-security-review": [
+   {
+    "out": 320,
+    "in": 1719,
+    "text": "SQL injection: `req.params.id` is concatenated into the query. Use a parameter:\n\n```js\napp.get('/api/users/:id', (req, res) => {\n  db.query('SELECT * FROM users WHERE id = $1', [req.params.id])\n    .then(user => res.json(user));\n});\n```"
+   },
+   {
+    "out": 382,
+    "in": 1719,
+    "text": "SQL injection: `req.params.id` is interpolated directly into the query.\n\n```js\napp.get('/api/users/:id', (req, res) => {\n  db.query('SELECT * FROM users WHERE id = $1', [req.params.id])\n    .then(user => res.json(user))\n    .catch(() => res.status(500).end());\n});\n```"
+   }
+  ],
+  "docker-multi-stage": [
+   {
+    "out": 300,
+    "in": 1691,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\nFROM node:22-alpine AS build\nWORKDIR /app\nCOPY package*.json tsconfig*.json ./\nRUN npm ci\nCOPY src ./src\nRUN npm run build && npm prune --omit=dev\n\nFROM node:22-alpine AS runtime\nENV NODE_ENV=production\nWORKDIR /app\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nCOPY --from=build --chown=node:node /app/package.json ./\nUSER node\nCMD [\"node\", \"dist/index.js\"]\n```\n\nAssumes `npm run build` emits to `dist/` and entry is `dist/index.js`. Add a `.dockerignore` excluding `node_modules` and `dist` to keep build context small."
+   },
+   {
+    "out": 309,
+    "in": 1691,
+    "text": "```dockerfile\n# syntax=docker/dockerfile:1\nFROM node:22-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY tsconfig*.json ./\nCOPY src ./src\nRUN npm run build && npm prune --omit=dev\n\nFROM node:22-alpine AS runtime\nENV NODE_ENV=production\nWORKDIR /app\nCOPY --from=build --chown=node:node /app/node_modules ./node_modules\nCOPY --from=build --chown=node:node /app/dist ./dist\nCOPY --from=build --chown=node:node /app/package.json ./\nUSER node\nCMD [\"node\", \"dist/index.js\"]\n```\n\nAssumes `npm run build` runs `tsc` with output to `dist/` and entry `dist/index.js`. Add `.dockerignore` with `node_modules` and `dist` to keep build context small."
+   }
+  ],
+  "race-condition-debug": [
+   {
+    "out": 367,
+    "in": 1686,
+    "text": "```js\nconst { rows } = await pool.query(\n  'UPDATE counters SET value = value + 1 WHERE id = $1 RETURNING value',\n  [id]\n);\nconst newValue = rows[0].value;\n```"
+   },
+   {
+    "out": 370,
+    "in": 1686,
+    "text": "```js\nconst { rows } = await pool.query(\n  `INSERT INTO counters (id, value) VALUES ($1, 1)\n   ON CONFLICT (id) DO UPDATE SET value = counters.value + 1\n   RETURNING value`,\n  [id]\n);\n```\n\nAtomic increment in one statement; avoids read-then-write. Use the `UPDATE ... SET value = value + 1 RETURNING value` form if the row already exists."
+   }
+  ],
+  "error-boundary": [
+   {
+    "out": 561,
+    "in": 1673,
+    "text": "```tsx\nimport { Component, ErrorInfo, ReactNode } from \"react\";\n\ntype Props = {\n  children: ReactNode;\n  fallback?: (err: Error, retry: () => void) => ReactNode;\n  onError?: (err: Error, info: ErrorInfo) => void;\n};\n\ntype State = { err: Error | null };\n\nexport class ErrorBoundary extends Component<Props, State> {\n  state: State = { err: null };\n\n  static getDerivedStateFromError(err: Error): State {\n    return { err };\n  }\n\n  componentDidCatch(err: Error, info: ErrorInfo) {\n    console.error(\"ErrorBoundary caught:\", { message: err.message, stack: err.stack, componentStack: info.componentStack });\n    this.props.onError?.(err, info);\n  }\n\n  retry = () => this.setState({ err: null });\n\n  render() {\n    const { err } = this.state;\n    if (!err) return this.props.children;\n    if (this.props.fallback) return this.props.fallback(err, this.retry);\n    return (\n      <div role=\"alert\">\n        <p>Something went wrong.</p>\n        <p>{err.message}</p>\n        <button onClick={this.retry}>Retry</button>\n      </div>\n    );\n  }\n}\n```"
+   },
+   {
+    "out": 970,
+    "in": 1673,
+    "text": "```tsx\nimport { Component, ErrorInfo, ReactNode } from \"react\";\n\ntype Props = {\n  children: ReactNode;\n  fallback?: (err: Error, retry: () => void) => ReactNode;\n  onError?: (err: Error, info: ErrorInfo) => void;\n};\n\ntype State = { err: Error | null };\n\nexport class ErrorBoundary extends Component<Props, State> {\n  state: State = { err: null };\n\n  static getDerivedStateFromError(err: Error): State {\n    return { err };\n  }\n\n  componentDidCatch(err: Error, info: ErrorInfo) {\n    console.error(\"ErrorBoundary caught:\", {\n      message: err.message,\n      stack: err.stack,\n      componentStack: info.componentStack,\n    });\n    this.props.onError?.(err, info);\n  }\n\n  retry = () => this.setState({ err: null });\n\n  render() {\n    const { err } = this.state;\n    if (!err) return this.props.children;\n    if (this.props.fallback) return this.props.fallback(err, this.retry);\n    return (\n      <div role=\"alert\">\n        <p>Something went wrong.</p>\n        <button onClick={this.retry}>Retry</button>\n      </div>\n    );\n  }\n}\n```"
+   }
+  ],
+  "en0": [
+   {
+    "out": 182,
+    "in": 1652,
+    "text": "React re-renders when its parent re-renders, by default. Child components don't skip rendering just because their props are unchanged.\n\nFix: wrap the child in `React.memo` and pass stable props. Objects, arrays, and functions created inline in the parent are new each render, so `memo` sees changed props:\n\n```jsx\nconst Child = React.memo(function Child({ onClick }) { ... });\n\n// parent\nconst handleClick = useCallback(() => {...}, []);\n```\n\nWithout `useCallback`/`useMemo` on those values, `memo` does nothing."
+   },
+   {
+    "out": 86,
+    "in": 1652,
+    "text": "Default re-render cause: React re-renders a child whenever its parent re-renders, even if props are unchanged.\n\nFix: wrap the child in `React.memo`, and pass stable props (`useCallback` for functions, `useMemo` for objects/arrays)."
+   }
+  ],
+  "en1": [
+   {
+    "out": 146,
+    "in": 1645,
+    "text": "Reuse a fixed set of open DB connections instead of opening a new one per request.\n\nOpening a connection costs a TCP handshake, auth, and session setup. A pool creates N connections up front, hands one to each request, and takes it back on release. Requests wait in a queue when all connections are busy.\n\nBenefits: lower latency, capped DB load, no connection storms. Size it to DB capacity, not request volume; oversized pools thrash the DB."
+   },
+   {
+    "out": 115,
+    "in": 1645,
+    "text": "Database connection pooling: reuse open DB connections instead of opening a new one per request.\n\nOpening a connection is slow (TCP handshake, auth, session setup). A pool creates a set of connections up front, hands one out when code needs it, and returns it when done. Key settings: min/max pool size, idle timeout, max lifetime, checkout timeout."
+   }
+  ],
+  "en2": [
+   {
+    "out": 127,
+    "in": 1649,
+    "text": "TCP: connection-oriented, reliable, ordered delivery, retransmits lost packets, flow and congestion control. Higher overhead.\nUDP: connectionless, no delivery guarantee or ordering, minimal header, lower latency. App handles any reliability.\nUse TCP for web, email, file transfer. Use UDP for DNS, video/voice streaming, gaming."
+   },
+   {
+    "out": 127,
+    "in": 1649,
+    "text": "TCP: connection-oriented, reliable, ordered delivery, retransmits lost packets, flow and congestion control. Higher overhead.\nUDP: connectionless, no delivery guarantee or ordering, minimal header, lower latency. App handles any reliability.\nUse TCP for web, email, file transfer. Use UDP for DNS, video/voice streaming, gaming."
+   }
+  ],
+  "en3": [
+   {
+    "out": 176,
+    "in": 1656,
+    "text": "Take heap snapshots at intervals and diff them. Run with `node --inspect` or `node --heapsnapshot-signal=SIGUSR2`, capture snapshots under load, then in Chrome DevTools Memory tab compare: look for growing object counts retained by a common constructor or closure.\n\nCommon causes to check: unbounded caches/Maps, event listeners never removed (`emitter.setMaxListeners` warnings signal this), timers/intervals not cleared, closures holding large objects, unclosed streams/sockets."
+   },
+   {
+    "out": 162,
+    "in": 1656,
+    "text": "Take heap snapshots at intervals and diff them. Run with `node --inspect` or `node --heapsnapshot-signal=SIGUSR2`, capture snapshots under load, then in Chrome DevTools Memory tab compare: look for objects whose count and retained size grow between snapshots.\n\nCommon causes to check first: unbounded caches or Maps, event listeners added per request without removal, timers/intervals never cleared, closures holding large objects, and unclosed streams or DB connections."
+   }
+  ],
+  "en4": [
+   {
+    "out": 224,
+    "in": 1653,
+    "text": "EXPLAIN → query plan: join order, scan type (seq/idx), est. rows, cost. EXPLAIN ANALYZE → also runs query, adds actual time/rows."
+   },
+   {
+    "out": 121,
+    "in": 1653,
+    "text": "Shows the query planner's execution plan: join order, scan/index methods, and estimated cost and row counts. `EXPLAIN ANALYZE` also runs the query and adds actual time and rows."
+   }
+  ],
+  "en5": [
+   {
+    "out": 124,
+    "in": 1647,
+    "text": "Two main strategies:\n\n- **Chaining:** each bucket holds a linked list (or small list) of entries that hash to it. Insert appends to the list; lookup scans it.\n- **Open addressing:** on collision, probe for another empty slot in the array (linear, quadratic, or double hashing). Lookup follows the same probe sequence until it finds the key or an empty slot."
+   },
+   {
+    "out": 108,
+    "in": 1647,
+    "text": "Two common strategies:\n\n- **Chaining:** each bucket holds a linked list; colliding keys append to the list.\n- **Open addressing:** on collision, probe for the next free slot (linear, quadratic, or double hashing) within the same array.\n\nLookup follows the same probe or chain path until the key or an empty slot is found."
+   }
+  ],
+  "en6": [
+   {
+    "out": 176,
+    "in": 1652,
+    "text": "CORS = browser blocks cross-origin response. Server missing `Access-Control-Allow-Origin` for your page origin. Send: URL, origin, server stack, console error text?"
+   },
+   {
+    "out": 179,
+    "in": 1652,
+    "text": "Browser blocks cross-origin request: API lacks `Access-Control-Allow-Origin` for your page origin. Need: exact error text, frontend origin, API URL, server stack."
+   }
+  ],
+  "en7": [
+   {
+    "out": 128,
+    "in": 1651,
+    "text": "Cuts request volume. A user types fast, so without a debouncer each keystroke fires a search: a network call, a database query, or a re-render. A debouncer waits until typing pauses (commonly 200–500 ms) before running the search, so only the final or settled query runs.\n\nBenefits: fewer API calls and server load, less wasted work, and no flicker or out-of-order results from stale responses."
+   },
+   {
+    "out": 60,
+    "in": 1651,
+    "text": "Waits for pauses in typing, so it fires one request after input settles instead of one per keystroke. Cuts API calls and re-renders, and avoids stale or out-of-order results."
+   }
+  ],
+  "en8": [
+   {
+    "out": 122,
+    "in": 1648,
+    "text": "Merge joins two branches with a merge commit, keeping both histories. Rebase replays your commits onto a new base, rewriting them into a linear history."
+   },
+   {
+    "out": 113,
+    "in": 1648,
+    "text": "Merge joins two branches with a new merge commit, preserving both histories. Rebase replays your commits on top of another base, rewriting them as new commits with new hashes.\n\n- Merge: keeps true history, non-destructive, extra merge commits.\n- Rebase: linear history, clean log, but rewrites commits, so avoid on shared branches."
+   }
+  ],
+  "en9": [
+   {
+    "out": 130,
+    "in": 1654,
+    "text": "Queue: one consumer gets each message; use for work distribution, task jobs, load leveling.\nTopic: many subscribers each get a copy; use for events, fan-out, multiple independent consumers."
+   },
+   {
+    "out": 140,
+    "in": 1654,
+    "text": "Queue: one consumer group gets each message once. Use for work distribution (jobs, tasks, order processing) where you want load balancing and each item handled by exactly one worker.\n\nTopic: every subscriber gets a copy. Use for event fan-out (notifications, analytics, audit, cache invalidation) where multiple independent services react to the same event.\n\nRule: if one worker should do it, queue. If many services should know about it, topic."
+   }
+  ]
+ }
+}
